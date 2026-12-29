@@ -17,7 +17,17 @@ add_custom_command(OUTPUT scripts.inc
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/embed.py" "${POLICY_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/bridge.lua" "${CMAKE_CURRENT_BINARY_DIR}/scripts.inc"
     DEPENDS embed.py bridge.lua "${POLICY_DIR}/allfiles.txt" ${POLICIES} VERBATIM)
-set(PWW138 "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pww138" CACHE PATH "138 server source")
+# pww138 不内置：需要用户自行放到这里（或用 -DPWW138= 指定）
+set(PWW138 "${CMAKE_CURRENT_SOURCE_DIR}/../../pww138" CACHE PATH "pww138 服务端源码目录（不内置，需自行放置）")
+if(NOT EXISTS "${PWW138}/cgame/common/protocol.h")
+    message(FATAL_ERROR
+        "未找到 pww138 服务端源码：${PWW138}\n"
+        "  本仓库不内置 pww138（138 服务端源码）。\n"
+        "  请把 pww138 源码放到：${PWW138}\n"
+        "  或用 -DPWW138=<pww138 路径> 指定。\n"
+        "  需要它的原因：decode138.cpp 使用 cgame/common/protocol.h 里的 S2C 命令号枚举；\n"
+        "  gs_contract 测试还需要 cgame/common/protocol_imp.h 等（可选）。")
+endif()
 add_library(AutoPolicy138 SHARED policy.cpp client138.cpp decode138.cpp scripts.inc)
 target_include_directories(AutoPolicy138 SYSTEM PRIVATE "${PWW138}/cgame")
 set_target_properties(AutoPolicy138 PROPERTIES PREFIX "")
