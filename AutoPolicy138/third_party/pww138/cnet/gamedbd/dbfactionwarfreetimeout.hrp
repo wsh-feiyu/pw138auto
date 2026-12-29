@@ -1,0 +1,74 @@
+
+#ifndef __GNET_DBFACTIONWARFREETIMEOUT_HPP
+#define __GNET_DBFACTIONWARFREETIMEOUT_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbfactionwarfreetimeoutarg"
+
+
+namespace GNET
+{
+
+class DBFactionWarfreeTimeout : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbfactionwarfreetimeout"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBFactionWarfreeTimeoutArg *arg = (DBFactionWarfreeTimeoutArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+		
+		try
+		{
+			StorageEnv::Storage * prelation = StorageEnv::GetStorage("factionrelation");
+			StorageEnv::CommonTransaction txn;
+			try
+			{
+				Marshal::OctetsStream key,value_relation;
+				key << arg->fid;
+				GFactionRelation relation;
+				if(prelation->find(key,value_relation,txn))
+					value_relation >> relation;
+				else
+					relation.fid = arg->fid;
+				Log::formatlog("factionrelation","warfreetimeout:fid=%d",arg->fid);
+				relation.warfree_endtime = 0;
+				prelation->insert(key,Marshal::OctetsStream() << relation, txn);
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "DBFactionWarfreeTimeout, fid=%d, what=%s\n", arg->fid, e.what());
+			res->retcode = ERR_EXCEPTION;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBFactionWarfreeTimeoutArg *arg = (DBFactionWarfreeTimeoutArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

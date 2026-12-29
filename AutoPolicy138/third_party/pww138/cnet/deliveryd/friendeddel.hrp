@@ -1,0 +1,42 @@
+
+#ifndef __GNET_FRIENDEDDEL_HPP
+#define __GNET_FRIENDEDDEL_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "friendeddelarg"
+#include "friendeddelres"
+
+namespace GNET
+{
+
+class FriendedDel : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "friendeddel"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// FriendedDelArg *arg = (FriendedDelArg *)argument;
+		// FriendedDelRes *res = (FriendedDelRes *)result;;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// FriendedDelArg *arg = (FriendedDelArg *)argument;
+		// FriendedDelRes *res = (FriendedDelRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

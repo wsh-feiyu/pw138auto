@@ -1,0 +1,83 @@
+
+#ifndef __GNET_DBHOMELEASE_HPP
+#define __GNET_DBHOMELEASE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbhomeleasearg"
+#include "ghomestorageendsync.hpp"
+#include "dbgethome.hrp"
+
+namespace GNET
+{
+
+class DBHomeLease : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomelease"
+#undef	RPC_BASECLASS
+
+	int save_tid;
+	int save_hid;
+	int save_gsid;
+	int save_cmoney;
+	unsigned int save_money; // oldmoney
+	GRoleInventoryVector save_invs;
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeLeaseArg *arg = (DBHomeLeaseArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		DBHomeLeaseArg *arg = (DBHomeLeaseArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+        LOG_TRACE("home: dbhomelease. rpc return. retcode=%d,roleid=%d,tid=0x%08x,hid=%d\n",
+                res->retcode, arg->roleid,save_tid, save_hid);
+        if ( res->retcode!=ERR_SUCCESS )
+		{
+			arg->syncdata.money = save_money;
+			arg->syncdata.inventory.clear();
+		}
+		else
+		{
+			arg->syncdata.inventory = save_invs;
+		}
+		GProviderServer::GetInstance()->DispatchProtocol( save_gsid,
+                GHomeStorageEndSync(0,res->retcode,arg->roleid,arg->syncdata));
+        HomeManager::GetInstance()->DBHomeLeaseRet(arg->roleid, save_tid, save_hid,
+			save_cmoney, res->retcode==ERR_SUCCESS);
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+		DBHomeLeaseArg *arg = (DBHomeLeaseArg *)argument;
+        Log::log(LOG_ERR,"dbhomelease timeout. roleid=%d,tid=0x%08x,hid=%d\n",
+                arg->roleid,save_tid,save_hid);
+        // TODO ¡ä|¨¤¨ª3?¨º¡À
+        DBHomeID arg2;
+        //arg2.players.push_back(arg->homeowner.roleid);
+        arg2.players.push_back(arg->roleid);
+        DBGetHome* rpc=(DBGetHome*) Rpc::Call( RPC_DBGETHOME, arg2);
+        rpc->reason = HomeManager::HOME_GET_LEASE;
+
+		Marshal::OctetsStream os;
+		os << arg->homeowner.timestamp;
+		os << save_hid;
+		os << save_cmoney;
+		rpc->xid.swap(os);
+        rpc->lockedplayers.push_back(arg->roleid);
+        rpc->lockedtids.push_back(save_tid);
+        GameDBClient::GetInstance()->SendProtocol( rpc );
+	}
+
+};
+
+};
+#endif

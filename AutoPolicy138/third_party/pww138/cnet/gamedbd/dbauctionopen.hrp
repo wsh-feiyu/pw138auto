@@ -1,0 +1,140 @@
+
+#ifndef __GNET_DBAUCTIONOPEN_HPP
+#define __GNET_DBAUCTIONOPEN_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "gmailsyncdata"
+#include "groleinventory"
+#include "gauctionitem"
+#include "gauctiondetail"
+#include "dbauctionopenarg"
+#include "dbauctionopenres"
+
+namespace GNET
+{
+
+class DBAuctionOpen : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbauctionopen"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBAuctionOpenArg *arg = (DBAuctionOpenArg *)argument;
+		DBAuctionOpenRes *res = (DBAuctionOpenRes *)result;
+
+		Marshal::OctetsStream key, value;
+		Marshal::OctetsStream krole;
+		try
+		{
+			StorageEnv::Storage * pauction = StorageEnv::GetStorage("auction");
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::Storage * pequipment = StorageEnv::GetStorage("equipment");
+			StorageEnv::Storage * pstorehouse = StorageEnv::GetStorage("storehouse");
+			StorageEnv::Storage * pstorehouse2 = StorageEnv::GetStorage("storehouse2");
+
+			krole << arg->roleid;
+			GRoleInventoryVector& v = arg->syncdata.inventory;
+			GRoleInventoryVector::iterator it,ie;
+			for(it=v.begin(),ie=v.end();it!=ie;it++)
+			{
+				if(it->pos==arg->item_pos)
+				{
+					if(it->count<arg->item_num)
+						it = ie;
+					break;
+				}
+			}
+			if(it==ie || arg->syncdata.money < (unsigned int)arg->deposit)
+				throw DbException(DB_VERIFY_BAD);
+			Log::formatlog("auctionopen",
+					"timestamp=%u:mask=%d:roleid=%d:id=%d:cid=%d:item=%d:count=%d:pos=%d:time=%d:price=%d:bin=%d:deposit=%d",
+					arg->syncdata.timestamp,arg->syncdata.data_mask, arg->roleid, arg->auctionid, arg->category, 
+					it->id, it->count, it->pos, arg->end_time, arg->baseprice, arg->binprice, arg->deposit);
+
+			StorageEnv::CommonTransaction txn;
+			try{
+				key << arg->category;
+				res->syncdata.money = arg->syncdata.money - arg->deposit;
+				res->syncdata.data_mask = arg->syncdata.data_mask;
+				GAuctionDetail detail;
+				detail.baseprice = arg->baseprice;
+				detail.elapse_time = arg->elapse_time;
+				detail.category = arg->category;
+				detail.deposit = arg->deposit;
+				detail.prolong = 0;
+
+				detail.info.auctionid = arg->auctionid;
+				detail.info.bidprice = arg->baseprice;
+				detail.info.binprice = arg->binprice;
+				detail.info.end_time = arg->end_time;
+				detail.info.itemid = it->id;
+				detail.info.count =  arg->item_num;
+				detail.info.seller = arg->roleid;
+				detail.info.bidder = 0;
+				it->count -= arg->item_num;
+				detail.item = *it;
+				detail.item.count = arg->item_num;
+				res->syncdata.inventory.push_back(*it);
+				if(it->count==0)
+					v.erase(it);
+
+				GRoleStatus status;
+				Marshal::OctetsStream(pstatus->find(krole, txn ) ) >> status;
+				if(arg->syncdata.timestamp-status.timestamp<=0)
+				{
+					Log::log(LOG_ERR,"DBAuctionOpen, timestamp mismatch. %d<%d",arg->syncdata.timestamp, status.timestamp);
+					throw DbException(DB_VERIFY_BAD);
+				}
+				status.timestamp = arg->syncdata.timestamp;
+				status.money = res->syncdata.money;
+				status.storesize = arg->syncdata.storesize;
+				status.inventory_size = arg->syncdata.inv_size;
+				pstatus->insert( krole, Marshal::OctetsStream() << status, txn );
+
+				pauction->insert(Marshal::OctetsStream()<<arg->auctionid,Marshal::OctetsStream()<<detail,txn,DB_NOOVERWRITE);
+				pinventory->insert(krole, Marshal::OctetsStream()<<v, txn);
+				pequipment->insert(krole, Marshal::OctetsStream()<<arg->syncdata.equipment, txn);
+				if(arg->syncdata.data_mask & PUTROLE_STOREHOUSE)
+				{
+					pstorehouse->insert(krole, Marshal::OctetsStream() << arg->syncdata.storehouse, txn );
+					pstorehouse2->insert(krole, Marshal::OctetsStream() << arg->syncdata.storehouse2, txn );
+				
+				}
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "DBAuctionOpen, roleid=%d, auctionid=%d, category=%d pos=%d count=%d deposit=%d what=%s.\n",
+				arg->roleid, arg->auctionid, arg->category, arg->item_pos, arg->item_num, arg->deposit, e.what() );
+			res->retcode = ERR_EXCEPTION;
+			res->syncdata.money = arg->syncdata.money;
+			res->syncdata.inventory.clear();
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+	}
+
+	void OnTimeout()
+	{
+	}
+
+};
+
+};
+#endif

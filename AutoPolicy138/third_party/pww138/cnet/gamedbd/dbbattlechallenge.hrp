@@ -1,0 +1,140 @@
+
+#ifndef __GNET_DBBATTLECHALLENGE_HPP
+#define __GNET_DBBATTLECHALLENGE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbbattlechallengearg"
+#include "dbbattlechallengeres"
+#include "groleinventory"
+#include "grolestorehouse"
+#include "gmailsyncdata"
+#include "gterritorydetail"
+#include "gterritorystore"
+#include "mailsender.h"
+#include "gchallengerinfo"
+#include "gchallengerinfolist"
+
+namespace GNET
+{
+
+class DBBattleChallenge : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbbattlechallenge"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBBattleChallengeArg *arg = (DBBattleChallengeArg *)argument;
+		DBBattleChallengeRes *res = (DBBattleChallengeRes *)result;
+		Marshal::OctetsStream key,krole,challengedata;
+		try
+		{
+			StorageEnv::Storage * pcity = StorageEnv::GetStorage("city");
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			//StorageEnv::Storage * pmailbox = StorageEnv::GetStorage("mailbox");
+			//StorageEnv::Storage * pinfo = StorageEnv::GetStorage("factioninfo");
+			StorageEnv::CommonTransaction txn;
+			try{
+				GTerritoryStore store;
+				GRoleStatus status;
+
+				key << 0;
+				Marshal::OctetsStream(pcity->find(key,txn)) >> store;
+				std::vector<GTerritoryDetail>::iterator it=store.cities.begin(),ie=store.cities.end();
+				for(;it!=ie;++it)
+				{
+					if(it->id==(short)arg->cityid)
+						break;
+				}
+				if(it==ie)
+				{
+					res->retcode = ERR_NOTFOUND;
+					return;
+				}
+				Log::formatlog("challenge","mask=%d:owner=%d:roleid=%d:city=%d:faction=%d:deposit=%d:prebidder=%d:predep=%d:maxbonus=%d",
+					arg->syncdata.data_mask, it->owner, arg->roleid, arg->cityid, arg->factionid,
+					arg->deposit, it->challenger, it->deposit, arg->maxbonus);
+
+				krole << arg->roleid;
+
+				res->inform_loser.receiver  = _ROLE_INVALID;
+				Marshal::OctetsStream(pstatus->find(krole,txn)) >> status;
+				if(arg->syncdata.timestamp-status.timestamp<=0)
+				{
+					Log::log(LOG_ERR,"DBBattleChallenge, timestamp mismatch. %d<%d",arg->syncdata.timestamp, 
+							status.timestamp);
+					throw DbException(DB_VERIFY_BAD);
+				}
+				status.timestamp = arg->syncdata.timestamp;
+				status.storesize = arg->syncdata.storesize;
+				status.inventory_size = arg->syncdata.inv_size;
+				status.money = arg->syncdata.money - arg->deposit;
+				pstatus->insert(krole, Marshal::OctetsStream()<<status, txn);
+				/*
+				if(it->challenger && it->deposit>0)
+				{
+					res->inform_loser.receiver = it->challenger;
+					res->inform_loser.sndr_type = _MST_BATTLE;
+					res->inform_loser.sender = _BATTLE_BID_FAILED;
+					if(MailSender::SendMaster(pmailbox, pinfo, res->inform_loser, it->challenger, it->deposit, txn)!=0)
+						Log::log(LOG_ERR,"DBBattleChallenge, faction not found %d", it->challenger);
+				}
+				*/
+				res->challenge_res=0;
+				if(it->deposit < arg->deposit)
+				{
+					it->challenge_time = arg->challenge_time;
+					it->deposit = arg->deposit;
+					it->challenger = arg->factionid;
+					it->maxbonus = arg->maxbonus;
+					res->challenge_res = 1;
+				}
+				GChallengerInfoList gci;
+				GChallengerInfo info;
+				if(it->challengerdetails.size())
+					Marshal::OctetsStream(it->challengerdetails) >> gci;
+				info.faction = arg->factionid;
+				info.time = arg->challenge_time;
+				info.deposit = arg->deposit;
+				gci.challengerlist.push_back(info);
+				challengedata << gci;
+				it->challengerdetails = challengedata;
+				pcity->insert(key,Marshal::OctetsStream()<<store,txn);
+
+				res->syncdata.money = arg->syncdata.money - arg->deposit;
+				res->syncdata.data_mask = arg->syncdata.data_mask;
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "DBBattleChallenge, roleid=%d, cityid=%d, what=%s.\n",arg->roleid, arg->cityid, e.what() );
+			res->syncdata.money = arg->syncdata.money;
+			res->syncdata.data_mask = 0;
+			res->retcode = ERR_EXCEPTION;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+	}
+
+	void OnTimeout()
+	{
+	}
+
+};
+
+};
+#endif

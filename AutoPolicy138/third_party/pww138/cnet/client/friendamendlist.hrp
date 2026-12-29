@@ -1,0 +1,56 @@
+
+#ifndef __GNET_FRIENDAMENDLIST_HPP
+#define __GNET_FRIENDAMENDLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "friendbrief"
+#include "friend"
+#include "friendamendlistarg"
+#include "friendamendlistres"
+
+namespace GNET
+{
+
+class FriendAmendList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "friendamendlist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// FriendAmendListArg *arg = (FriendAmendListArg *)argument;
+		// FriendAmendListRes *res = (FriendAmendListRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+#ifdef _TESTCODE	//by liping
+		//FriendAmendListArg *arg = (FriendAmendListArg *)argument;
+		FriendAmendListRes *res = (FriendAmendListRes *)result;
+		if (res->retcode == ERR_SUCCESS || res->retcode == ERR_TOBECONTINUE)
+		{
+			DEBUG_PRINT("Receive friendamend list:\n");
+			int size=res->friends.size();
+			for (int i=0;i<size;i++)
+			{	
+				Friend& frd=res->friends[i];
+				DEBUG_PRINT("\tfriendname=%.*s  friendid=%d frdroleid=%d zoneid=%d roleid=%d groupid=%d\n",frd.friendname.size(),(char*)frd.friendname.begin(),ROLEID2USERID(frd.frdroleid),frd.frdroleid,frd.zoneid,frd.roleid,frd.groupid);
+			}
+			/* Query next friend amend list */	
+		}
+#endif
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,83 @@
+
+#ifndef __GNET_PUTROLE_HPP
+#define __GNET_PUTROLE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#ifdef USE_BDB
+#include "dbbuffer.h"
+#endif
+#include "rolepair"
+
+#include "putuser.hrp"
+#include "createrole_re.hpp"
+#include "gdeliveryserver.hpp"
+#include "gamedbclient.hpp"
+namespace GNET
+{
+
+class PutRole : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "putrole"
+#undef	RPC_BASECLASS
+	unsigned int save_link_sid;
+	unsigned int save_localsid;
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+#ifdef USE_BDB
+		RolePair *arg = (RolePair *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+		Marshal::OctetsStream key, value;
+		key << arg->key;
+		value << arg->value;
+		res->retcode = DBBuffer::buf_insert( "Role", key, value );
+#endif
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		
+		//RolePair *arg = (RolePair *)argument;
+		//RpcRetcode *res = (RpcRetcode *)result;
+		/*
+		DEBUG_PRINT("gdelivery:receive putrole from GameDB.retcode=%d,roleid=%d\n",res->retcode,arg->key.id);
+		GDeliveryServer* dsm=GDeliveryServer::GetInstance();
+		Thread::RWLock::WRScoped l(dsm->locker_map);
+		UserInfo* userinfo=dsm->FindUser(UserContainer::Roleid2Userid(arg->key.id),save_link_sid,save_localsid);
+		if (NULL==userinfo) { return; }
+
+		if (res->retcode != ERR_SUCCESS)
+		{
+			userinfo->rolelist.DelRole(arg->key.id % MAX_ROLE_COUNT);
+			dsm->Send(save_link_sid,CreateRole_Re(ERR_CREATEROLE,_ROLE_INVALID,save_localsid));
+		}
+		else
+		{
+			//put user
+			UserPair up;
+			up.key.id=UserContainer::Roleid2Userid(arg->key.id);
+			up.value.userid=UserContainer::Roleid2Userid(arg->key.id); up.value.rolelist=userinfo->rolelist.GetRoleList();
+			PutUser* rpc=(PutUser*)Rpc::Call(RPC_PUTUSER,up); 
+			rpc->save_link_sid=save_link_sid;
+			rpc->save_localsid=save_localsid;
+			GameDBClient::GetInstance()->SendProtocol(rpc);
+
+			//assume new create role's game server is 1
+			userinfo->role2game[arg->key.id % MAX_ROLE_COUNT]=;
+			dsm->Send(save_link_sid,CreateRole_Re(ERR_SUCCESS,arg->key.id,save_localsid));
+		}
+		*/
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,85 @@
+
+#ifndef __GNET_FINDROLEBYNAME_HPP
+#define __GNET_FINDROLEBYNAME_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "findrolebynamearg"
+#include "findrolebynameres"
+#include "qqdbclient.hpp"
+
+#include "log.h"
+#include "deliveryserver.hpp"
+namespace GNET
+{
+
+class FindRoleByName : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "findrolebyname"
+#undef	RPC_BASECLASS
+
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream& osArg)
+	{
+		// TODO
+		FindRoleByNameArg arg;
+		osArg >> arg;
+		if( GNET::QQDBClient::DispatchProtocol( 0 /*userid is invalid here*/, *this ) )
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(FindRoleByNameRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess(Manager::Session::ID proxy_sid,const OctetsStream& osArg, const OctetsStream& osRes)
+	{
+		// TODO
+		FindRoleByNameArg arg;
+		osArg >> arg;
+		FindRoleByNameRes res;
+		osRes >> res;
+		if (res.retcode != ERR_SUCCESS) return;
+		
+		DeliveryServer* dsm=DeliveryServer::GetInstance();
+		Thread::RWLock::RDScoped l(dsm->locker_usmap);
+		for (size_t i=0;i<res.roleinfo.size();i++)
+		{
+			Role& role=res.roleinfo[i];
+			DeliveryServer::UserSessionMap::iterator it=dsm->usmap.find(ROLEID2USERID(role.roleid));
+			if (it==dsm->usmap.end()) 
+			{
+				role.status=_STATUS_OFFLINE;
+			}
+			else
+			{
+				RoleStatusMap::iterator itr=(*it).second.rolestatus.find(roleid_t(role.zoneid,role.roleid));
+				if (itr==(*it).second.rolestatus.end())
+				{
+					role.status=_STATUS_OFFLINE;
+					Log::log(LOG_ERR,"delivery::findrolebyname:role(z=%d,r=%d) does not exist in user(%d)'s rolelist.\n",role.zoneid,role.roleid,ROLEID2USERID(role.roleid));
+				}
+				else
+				{
+					role.status=(*itr).second.status==_STATUS_HIDDEN ? _STATUS_OFFLINE:(*itr).second.status;
+				}
+			}	
+			DEBUG_PRINT("\tfind role \"%.*s\" (z=%d,r=%d), status=%d\n",arg.rolename.size(),(char*)arg.rolename.begin(),role.zoneid,role.roleid,role.status);
+		}
+		SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

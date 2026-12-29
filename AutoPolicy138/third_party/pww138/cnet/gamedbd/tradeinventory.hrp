@@ -1,0 +1,90 @@
+
+#ifndef __GNET_TRADEINVENTORY_HPP
+#define __GNET_TRADEINVENTORY_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "dbbuffer.h"
+#include "tradeinventoryarg"
+#include "tradeinventoryres"
+
+namespace GNET
+{
+
+class TradeInventory : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "tradeinventory"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		TradeInventoryArg *arg = (TradeInventoryArg *)argument;
+		TradeInventoryRes *res = (TradeInventoryRes *)result;
+		Marshal::OctetsStream key1, value_status1, value_inventory1;
+		Marshal::OctetsStream key2, value_status2, value_inventory2;
+
+		LOG_TRACE( "TradeInventory, roleid1=%d, roleid2=%d.\n", arg->roleid1, arg->roleid2 );
+
+		try
+		{
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::AtomTransaction txn;
+			try
+			{
+				key1 << arg->roleid1;
+				value_status1 = pstatus->find( key1, txn );
+				value_inventory1 = pinventory->find( key1, txn );
+				GRoleStatus	status1;
+				value_status1 >> status1;
+				res->money1 = status1.money;
+				res->inv_size1 = status1.inventory_size;
+				if(res->inv_size1 < 32) res->inv_size1 = 32;
+				value_inventory1 >> res->goods1;
+				
+
+				key2 << arg->roleid2;
+				value_status2 = pstatus->find( key2, txn );
+				value_inventory2 = pinventory->find( key2, txn );
+				GRoleStatus	status2;
+				value_status2 >> status2;
+				res->money2 = status2.money;
+				res->inv_size2 = status2.inventory_size;
+				if(res->inv_size2 < 32) res->inv_size2 = 32;
+				value_inventory2 >> res->goods2;
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException ee( DB_OLD_VERSION );
+				txn.abort( ee );
+				throw ee;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "TradeInventory, roleid11=%d, roleid2=%d, what=%s\n",
+							arg->roleid1, arg->roleid2, e.what() );
+			res->retcode = -1;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// TradeInventoryArg *arg = (TradeInventoryArg *)argument;
+		// TradeInventoryRes *res = (TradeInventoryRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

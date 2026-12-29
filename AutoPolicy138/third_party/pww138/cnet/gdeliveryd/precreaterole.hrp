@@ -1,0 +1,99 @@
+
+#ifndef __GNET_PRECREATEROLE_HPP
+#define __GNET_PRECREATEROLE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#ifdef USE_BDB
+#include "dbbuffer.h"
+#endif
+#include "precreaterolearg"
+#include "precreateroleres"
+
+#include "roleinfo"
+#include "dbcreaterole.hrp"
+#include "gamedbclient.hpp"
+
+#include "createrole_re.hpp"
+#include "gdeliveryserver.hpp"
+
+#include "postcreaterole.hrp"
+#include "uniquenameclient.hpp"
+namespace GNET
+{
+
+class PreCreateRole : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "precreaterole"
+#undef	RPC_BASECLASS
+	unsigned int save_linksid;
+	unsigned int save_localsid;
+	RoleInfo roleinfo;
+	void SendErr( int retcode )
+	{
+		GDeliveryServer::GetInstance()->Send(
+				save_linksid,
+				CreateRole_Re(retcode,_ROLE_INVALID,save_localsid)
+			);
+	}
+	void NotifyUniqueNameSvr(int roleid,PreCreateRoleArg& arg)
+	{
+		UniqueNameClient::GetInstance()->SendProtocol(
+				Rpc::Call( RPC_POSTCREATEROLE,PostCreateRoleArg((char)false,arg.userid,arg.zoneid,roleid,arg.rolename) )
+			);
+	}
+	void QueryDB(int logicuid, int roleid,PreCreateRoleArg& arg)
+	{
+		DBCreateRole* rpc=(DBCreateRole*) Rpc::Call( RPC_DBCREATEROLE,DBCreateRoleArg(arg.userid, logicuid, roleid,roleinfo) );
+		rpc->save_localsid=save_localsid;
+		rpc->save_link_sid=save_linksid;
+		rpc->nRexmitTime=0;
+		if (!GameDBClient::GetInstance()->SendProtocol(rpc))
+		{
+			SendErr(ERR_COMMUNICATION);
+			//NotifyUniqueNameSvr( roleid,arg );
+		}
+	}
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+#ifdef USE_BDB
+		PreCreateRoleArg *arg = (PreCreateRoleArg *)argument;
+		PreCreateRoleRes *res = (PreCreateRoleRes *)result;
+		Marshal::OctetsStream key, value;
+		key << *arg;
+		res->retcode = DBBuffer::buf_find( "unamerole", key, value );
+		if( 0 == res->retcode )
+			value >> res->roleid;
+#endif
+	}
+	
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		PreCreateRoleArg *arg = (PreCreateRoleArg *)argument;
+		PreCreateRoleRes *res = (PreCreateRoleRes *)result;
+		DEBUG_PRINT("gdelivery:precreaterole. retcode=%d. zoneid=%d,userid=%d,logicuid=%d, localsid=%d\n",res->retcode,
+				arg->zoneid,arg->userid,res->logicuid, save_localsid);
+		if ( res->retcode==ERR_SUCCESS )
+		{
+			QueryDB( res->logicuid, res->roleid,*arg );
+		}
+		else
+		{
+			if ( res->retcode==-1 ) res->retcode=ERR_CREATEROLE;
+			SendErr( res->retcode );
+		}
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+		SendErr(ERR_TIMEOUT);
+	}
+
+};
+
+};
+#endif

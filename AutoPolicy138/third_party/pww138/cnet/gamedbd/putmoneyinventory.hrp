@@ -1,0 +1,74 @@
+
+#ifndef __GNET_PUTMONEYINVENTORY_HPP
+#define __GNET_PUTMONEYINVENTORY_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "dbbuffer.h"
+#include "putmoneyinventoryarg"
+
+
+namespace GNET
+{
+
+class PutMoneyInventory : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "putmoneyinventory"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		PutMoneyInventoryArg *arg = (PutMoneyInventoryArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+		Marshal::OctetsStream key;
+
+		LOG_TRACE( "PutMoneyInventory, roleid=%d.\n", arg->roleid );
+
+		try
+		{
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::CommonTransaction txn;
+			try
+			{
+				GRoleStatus	status;
+				key << arg->roleid;
+				Marshal::OctetsStream(pstatus->find( key, txn )) >> status;
+				status.money = arg->money;
+				pstatus->insert( key, Marshal::OctetsStream() << status, txn );
+				pinventory->insert( key, Marshal::OctetsStream() << arg->goods, txn );
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException ee( DB_OLD_VERSION );
+				txn.abort( ee );
+				throw ee;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "PutMoneyInventory, roleid=%d, what=%s\n", arg->roleid, e.what() );
+			res->retcode = ERR_TRADE_DB_FAILURE;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// PutMoneyInventoryArg *arg = (PutMoneyInventoryArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

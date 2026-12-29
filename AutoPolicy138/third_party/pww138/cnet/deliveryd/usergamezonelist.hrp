@@ -1,0 +1,53 @@
+
+#ifndef __GNET_USERGAMEZONELIST_HPP
+#define __GNET_USERGAMEZONELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "zone"
+#include "gamezonelist.hrp"
+#include "usergamezonelistarg"
+#include "usergamezonelistres"
+#include "qqdbclient.hpp"
+
+namespace GNET
+{
+
+class UserGameZoneList : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "usergamezonelist"
+#undef	RPC_BASECLASS
+	void SetResult( int retcode, int handle, IntVector & zoneids )
+	{
+		UserGameZoneListRes res;
+
+		res.retcode = retcode;
+		res.handle = handle;
+		GameZoneList::GetUserGameZone( res.games, res.zones, zoneids );
+
+		ProxyRpc::SetResult( &res );
+	}
+
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream &osArg); // see usergamezonelist.cpp
+
+	void PostProcess( Manager::Session::ID proxy_sid, const OctetsStream & osArg, const OctetsStream & osRes )
+	{
+		// TODO
+		// UserGameZoneListArg arg;
+		// osArg >> arg;
+		// UserGameZoneListRes res;
+		// osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

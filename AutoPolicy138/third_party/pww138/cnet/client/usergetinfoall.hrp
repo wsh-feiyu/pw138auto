@@ -1,0 +1,42 @@
+
+#ifndef __GNET_USERGETINFOALL_HPP
+#define __GNET_USERGETINFOALL_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "usergetinfoallarg"
+#include "usergetinfoallres"
+
+namespace GNET
+{
+
+class UserGetInfoAll : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "usergetinfoall"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// UserGetInfoAllArg *arg = (UserGetInfoAllArg *)argument;
+		// UserGetInfoAllRes *res = (UserGetInfoAllRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// UserGetInfoAllArg *arg = (UserGetInfoAllArg *)argument;
+		// UserGetInfoAllRes *res = (UserGetInfoAllRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

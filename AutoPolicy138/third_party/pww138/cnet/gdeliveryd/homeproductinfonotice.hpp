@@ -1,0 +1,24 @@
+
+#ifndef __GNET_HOMEPRODUCTINFONOTICE_HPP
+#define __GNET_HOMEPRODUCTINFONOTICE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+namespace GNET
+{
+
+class HomeProductInfoNotice : public GNET::Protocol
+{
+	#include "homeproductinfonotice"
+
+	void Process(Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+	}
+};
+
+};
+
+#endif

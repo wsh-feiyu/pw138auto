@@ -1,0 +1,61 @@
+
+#ifndef __GNET_DBHOMETERRAINLIST_HPP
+#define __GNET_DBHOMETERRAINLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghometerrain"
+
+#include "dbhometerrainlistarg"
+#include "dbhometerrainlistres"
+
+#include "gamedbclient.hpp"
+#include "homemanager.h"
+
+namespace GNET
+{
+
+class DBHomeTerrainList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhometerrainlist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeTerrainListArg *arg = (DBHomeTerrainListArg *)argument;
+		// DBHomeTerrainListRes *res = (DBHomeTerrainListRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeTerrainListArg *arg = (DBHomeTerrainListArg *)argument;
+		DBHomeTerrainListRes *res = (DBHomeTerrainListRes *)result;
+        DEBUG_PRINT("dbhometerrainlist: received. res->terrains.size()=%d,res->handle.size()=%d retcode=%d\n",
+                res->terrains.size(),res->handle.size(), res->retcode);
+		if( !HomeManager::GetInstance()->CheckHomeLoadPage(HomeManager::HOME_LOAD_TERRAINS,
+			arg->handle, res->handle, res->retcode) ) return;
+        if ( res->retcode==ERR_SUCCESS )
+        {   
+            HomeManager::GetInstance()->InsertTerrains(
+                    res->terrains,
+                    res->handle.size()==0
+                );
+        }
+        if ( res->handle.size()!=0 )
+        {   
+            HomeManager::GetInstance()->SendHomeLoadRequest(RPC_DBHOMETERRAINLIST, DBHomeTerrainListArg(res->handle));
+        }
+	}
+
+	void OnTimeout()
+	{
+		HomeManager::GetInstance()->FailHomeLoad("dbhometerrainlist timeout");
+	}
+
+};
+
+};
+#endif

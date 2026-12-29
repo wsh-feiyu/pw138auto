@@ -1,0 +1,48 @@
+
+#ifndef __GNET_QUERYPASSWD_HPP
+#define __GNET_QUERYPASSWD_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "querypasswdarg"
+#include "querypasswdres"
+
+namespace GNET
+{
+
+class QueryPasswd : public Rpc
+{
+#define RPC_BASECLASS Rpc
+	#include "querypasswd"
+#undef  RPC_BASECLASS
+	void Server(Rpc::Data *argument, Rpc::Data *result,Manager* manager,Manager::Session::ID sid)
+	{
+		// TODO
+		QueryPasswdArg *arg = (QueryPasswdArg *)argument;
+		QueryPasswdRes *res = (QueryPasswdRes *)result;
+		
+		res->retcode = ERR_SUCCESS;
+		res->password = arg->account;
+		char p[100];
+		strncpy(p,(char*)arg->account.begin(),arg->account.size());
+		p[arg->account.size()]='\0';
+		res->userid=atoi(p);
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result)
+	{
+		// TODO
+		// QueryPasswdArg *arg = (QueryPasswdArg *)argument;
+		// QueryPasswdRes *res = (QueryPasswdRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

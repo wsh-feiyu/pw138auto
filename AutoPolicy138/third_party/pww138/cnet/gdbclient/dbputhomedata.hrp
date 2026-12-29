@@ -1,0 +1,42 @@
+
+#ifndef __GNET_DBPUTHOMEDATA_HPP
+#define __GNET_DBPUTHOMEDATA_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomedata"
+
+
+namespace GNET
+{
+
+class DBPutHomeData : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbputhomedata"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// GHomeData *arg = (GHomeData *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// GHomeData *arg = (GHomeData *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

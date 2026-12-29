@@ -1,0 +1,85 @@
+
+#ifndef __GNET_GETROLEID_HPP
+#define __GNET_GETROLEID_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#ifdef USE_BDB
+#include "dbbuffer.h"
+#endif
+#include "getroleidarg"
+#include "getroleidres"
+#include "gdeliveryserver.hpp"
+#include "getplayeridbyname_re.hpp"
+#include "homemanager.h"
+
+namespace GNET
+{
+
+class GetRoleId : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "getroleid"
+#undef	RPC_BASECLASS
+	unsigned int save_sid;
+	unsigned int save_localsid;
+	unsigned char save_reason;
+	bool save_pwdok;
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		GetRoleIdArg *arg = (GetRoleIdArg *)argument;
+		GetRoleIdRes *res = (GetRoleIdRes *)result;
+
+		if( save_reason == 255 ) // reason 255 reserved by homemanager
+		{
+			HomeManager::GetInstance()->FindRoleidRet(save_sid, save_localsid, 
+				res->retcode == ERR_SUCCESS ? res->roleid : -1, arg->rolename, save_pwdok);
+			return;
+		}
+
+		if ( res->retcode != ERR_SUCCESS )
+			res->retcode=ERR_CHAT_INVALID_ROLE;
+		                
+		if ( save_reason != 127){ //return to link
+			GDeliveryServer::GetInstance()->Send( 
+					save_sid,
+					GetPlayerIDByName_Re(res->retcode,save_localsid,arg->rolename,res->roleid,save_reason)
+			);
+		} else { //return to AU, save_reason = 127 means AU request
+			GAuthClient::GetInstance()->SendProtocol(
+				GetPlayerIDByName_Re(res->retcode,
+							save_localsid,
+							arg->rolename,
+							res->roleid,
+							save_reason));
+		}
+	}
+
+	void OnTimeout(Rpc::Data *argument)
+	{
+		// TODO Client Only
+		GetRoleIdArg *arg = (GetRoleIdArg *)argument;
+		if( save_reason == 255 ) // reason 255 reserved by homemanager
+		{
+			HomeManager::GetInstance()->FindRoleidRet(save_sid, save_localsid, -1, arg->rolename, save_pwdok);
+			return;
+		}
+
+		if ( save_reason != 127){
+			GDeliveryServer::GetInstance()->Send( 
+				save_sid,
+				GetPlayerIDByName_Re(ERR_TIMEOUT,save_localsid,arg->rolename,_ROLE_INVALID,save_reason) 
+			);
+		}
+	}
+
+};
+
+};
+#endif

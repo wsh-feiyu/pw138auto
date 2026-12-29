@@ -1,0 +1,83 @@
+
+#ifndef __GNET_FRIENDALLLIST_HPP
+#define __GNET_FRIENDALLLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "friendbrief"
+#include "friendalllistarg"
+#include "friendalllistres"
+#include "deliveryclient.hpp"
+#include "linkserver.hpp"
+#include "statusannounce.hpp"
+namespace GNET
+{
+
+class FriendAllList : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "friendalllist"
+#undef	RPC_BASECLASS
+
+	bool Delivery( Manager::Session::ID proxy_sid, const OctetsStream & osArg )
+	{
+		// TODO
+		FriendAllListArg arg;
+		osArg >> arg;
+
+		if (!LinkServer::ValidUser(proxy_sid, arg.userid)) return false;
+
+		if( DeliveryClient::GetInstance()->SendProtocol( *this ) )
+		{
+			LinkServer::GetInstance()->ChangeState(proxy_sid,&state_FriendAllListRecv);
+			DEBUG_PRINT("\t*****linkd:: change to friendalllist_Receive state*****\n");
+			return true;
+		}
+		else
+		{
+			SetResult(FriendAllListRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess( Manager::Session::ID proxy_sid, const OctetsStream & osArg, const OctetsStream & osRes )
+	{
+		// TODO
+		FriendAllListArg arg;
+		osArg >> arg;
+		FriendAllListRes res;
+		osRes >> res;
+
+		if (res.retcode != ERR_SUCCESS)  return;
+		if (res.handle == _HANDLE_END)
+		{
+			LinkServer* lsm=LinkServer::GetInstance();
+			lsm->ChangeState(proxy_sid,&state_DataExchangeServer);
+			DEBUG_PRINT("\t*****linkd:: change to DataExchangeServer state*****\n");
+			Thread::RWLock::WRScoped l(lsm->locker_map);
+			LinkServer::UserInfoMap::iterator it=lsm->userinfomap.find(arg.userid);
+			if (it!=lsm->userinfomap.end())
+			{
+				(*it).second.status = _STATUS_HIDDEN;
+				//DeliveryClient::GetInstance()->SendProtocol(StatusAnnounce(arg.userid,(*it).second.sid,_STATUS_HIDDEN));
+			}
+		}
+		else
+		{
+			LinkServer::GetInstance()->ChangeState(proxy_sid,&state_FriendAllList);
+			DEBUG_PRINT("\t*****linkd:: change to friendalllist state*****\n");
+		}
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

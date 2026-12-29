@@ -1,0 +1,65 @@
+
+#ifndef __GNET_DBHOMETRANSFER_HPP
+#define __GNET_DBHOMETRANSFER_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbhometransferarg"
+#include "dbgethome.hrp"
+
+namespace GNET
+{
+
+class DBHomeTransfer : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhometransfer"
+#undef	RPC_BASECLASS
+	
+	int save_hid;
+	int save_gsid;
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeTransferArg *arg = (DBHomeTransferArg *)argument;
+		// DBHomeTransferRes *res = (DBHomeTransferRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		DBHomeTransferArg *arg = (DBHomeTransferArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+        DEBUG_PRINT("dbhometransfer. rpc return. retcode=%d,roleid=%d,hid=%d\n",
+                res->retcode, arg->roleid, save_hid);
+        HomeManager::GetInstance()->DBHomeTransferRet(arg->roleid, arg->home.ownername, save_hid, res->retcode==ERR_SUCCESS);
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+		DBHomeTransferArg *arg = (DBHomeTransferArg *)argument;
+        Log::log(LOG_ERR,"dbhometransfer timeout. roleid=%d,hid=%d\n", arg->roleid,save_hid);
+        DBHomeID arg2;
+        //arg2.players.push_back(arg->homeowner.roleid);
+        arg2.homes.push_back(save_hid);
+        DBGetHome* rpc=(DBGetHome*) Rpc::Call( RPC_DBGETHOME, arg2);
+        rpc->reason = HomeManager::HOME_GET_TRANSFER;
+
+		Marshal::OctetsStream os;
+		os << arg->roleid;
+		os << save_hid;
+		os << arg->home.ownername;
+		rpc->xid.swap(os);
+        rpc->lockedplayers.push_back(arg->oldroleid);
+		if( arg->roleid != arg->oldroleid && ! arg->isfirst )
+        	rpc->lockedplayers.push_back(arg->roleid);
+        GameDBClient::GetInstance()->SendProtocol( rpc );
+	}
+
+};
+
+};
+#endif

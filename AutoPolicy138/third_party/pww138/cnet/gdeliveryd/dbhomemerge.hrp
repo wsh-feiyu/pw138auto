@@ -1,0 +1,74 @@
+
+#ifndef __GNET_DBHOMEMERGE_HPP
+#define __GNET_DBHOMEMERGE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbhomemergearg"
+#include "ghomestorageendsync.hpp"
+#include "dbgethome.hrp"
+
+
+namespace GNET
+{
+
+class DBHomeMerge : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomemerge"
+#undef	RPC_BASECLASS
+
+	int save_gsid;
+	int save_cmoney;
+	unsigned int save_money; // oldmoney
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeMergeArg *arg = (DBHomeMergeArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		/*
+		DBHomeMergeArg *arg = (DBHomeMergeArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+        DEBUG_PRINT("dbhomemerge. rpc return. retcode=%d,roleid=%d,hid=%d\n",
+                res->retcode, arg->roleid, arg->newhome.hid);
+        if ( res->retcode!=ERR_SUCCESS ) arg->syncdata.money = save_money;
+        arg->syncdata.inventory.clear();
+		GProviderServer::GetInstance()->DispatchProtocol( save_gsid,
+                GHomeStorageEndSync(0,res->retcode,arg->roleid,arg->syncdata));
+        HomeManager::GetInstance()->DBHomeMergeRet(arg->roleid, arg->oldhids, &(arg->newhome),
+			save_cmoney, res->retcode==ERR_SUCCESS);
+		*/
+	}
+
+	void OnTimeout()
+	{
+		/*
+		DBHomeMergeArg *arg = (DBHomeMergeArg *)argument;
+        Log::log(LOG_ERR,"dbhomemerge timeout. roleid=%d,hid=%d\n",
+                arg->roleid,arg->newhome.hid);
+        DBHomeID arg2;
+        //arg2.players.push_back(arg->homeowner.roleid);
+        arg2.homes.push_back(arg->newhome.hid);
+        DBGetHome* rpc=(DBGetHome*) Rpc::Call( RPC_DBGETHOME, arg2);
+        rpc->reason = HomeManager::HOME_GET_MERGE;
+
+		Marshal::OctetsStream os;
+		os << arg->oldhids;
+		os << save_money;
+		rpc->xid.swap(os);
+        rpc->lockedplayers.push_back(arg->roleid);
+        GameDBClient::GetInstance()->SendProtocol( rpc );
+		*/
+	}
+
+};
+
+};
+#endif

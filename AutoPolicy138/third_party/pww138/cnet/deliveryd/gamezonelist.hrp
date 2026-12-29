@@ -1,0 +1,156 @@
+
+#ifndef __GNET_GAMEZONELIST_HPP
+#define __GNET_GAMEZONELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "parsestring.h"
+#include "zone"
+#include "gamezonelistarg"
+#include "gamezonelistres"
+#include <map>
+#include <bits/stl_function.h>
+#include <algorithm>
+
+#include "conv_charset.h"
+namespace GNET
+{
+
+class GameZoneList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "gamezonelist"
+#undef	RPC_BASECLASS
+	typedef std::map<int, IntOctets>	GameMap;
+	typedef std::map<int, Zone>			ZoneMap;
+
+	private:
+		static Thread::RWLock s_locker;
+		static Timer s_timer;
+		static GameMap s_gamemap;
+		static ZoneMap s_zonemap;
+
+		static void LoadGameZoneMap( )
+		{
+			Thread::RWLock::WRScoped lock(s_locker);
+
+			s_gamemap.clear();
+			s_zonemap.clear();
+
+			Conf *conf = Conf::GetInstance();
+			std::string gamesstring = conf->find( "games", "name" );
+			std::vector<std::string> games;
+			Octets name_ucs2;
+			if( GNET::ParseStrings( gamesstring, games ) )
+			{
+				size_t ig;
+				for( ig=0; ig<games.size(); ig++ )
+				{
+					int gameid = atol( conf->find( games[ig], "id" ).c_str() );
+					std::string gamename = conf->find( games[ig], "name" );
+					std::string zonesstring = conf->find( games[ig], "zones" );
+					
+					conv_charset("GBK","UCS2",Octets(gamename.c_str(),gamename.length()),name_ucs2);
+					//IntOctets io( gameid, Octets(gamename.c_str(),gamename.length()) );
+					IntOctets io( gameid, name_ucs2 );
+					s_gamemap[gameid] = io;
+
+					std::vector<std::string> zones;
+					if( ParseStrings( zonesstring, zones ) )
+					{
+						size_t iz;
+						for( iz=0; iz<zones.size(); iz++ )
+						{
+							int zoneid = atol( conf->find( zones[iz], "id" ).c_str() );
+							std::string zonename = conf->find( zones[iz], "name" );
+
+							conv_charset("GBK","UCS2",Octets(zonename.c_str(),zonename.length()),name_ucs2);
+							//Zone zone(gameid, zoneid, Octets(zonename.c_str(),zonename.length()));
+							Zone zone(gameid, zoneid, name_ucs2);
+							s_zonemap[zoneid] = zone;
+						}
+					}
+				}
+			}
+		}
+
+	public:
+
+		static bool GetGameZone( IntOctetsVector & games, ZoneVector & zones )
+		{
+			if( s_gamemap.size() == 0 || s_zonemap.size() == 0 || s_timer.Elapse() > 900 )
+			{
+				s_timer.Reset();
+				LoadGameZoneMap( );
+			}
+
+			Thread::RWLock::RDScoped lock(s_locker);
+
+			std::transform(s_gamemap.begin(),s_gamemap.end(),std::back_inserter(games.GetVector()),std::_Select2nd< std::pair<int, IntOctets> >());
+			std::transform(s_zonemap.begin(),s_zonemap.end(),std::back_inserter(zones.GetVector()),std::_Select2nd< std::pair<int, Zone> >());
+			return true;
+		}
+
+		static bool GetUserGameZone( IntOctetsVector & games, ZoneVector & zones, IntVector & zoneids )
+		{
+			if( s_gamemap.size() == 0 || s_zonemap.size() == 0 || s_timer.Elapse() > 900 )
+			{
+				s_timer.Reset();
+				LoadGameZoneMap( );
+			}
+
+			Thread::RWLock::RDScoped lock(s_locker);
+
+			for( size_t i=0; i<zoneids.size(); i++ )
+			{
+				ZoneMap::const_iterator iz = s_zonemap.find(zoneids[i]);
+				if( iz != s_zonemap.end() )
+				{
+					zones.add( (*iz).second );
+
+					int gameid = (*iz).second.gameid;
+					size_t k = 0;
+					for( k=0; k<games.size(); k++ )
+						if( gameid == games[k].m_int )
+							break;
+					if( k >= games.size() )
+					{
+						GameMap::const_iterator ig = s_gamemap.find(gameid);
+						if( ig != s_gamemap.end() )
+							games.add( (*ig).second );
+					}
+				}
+			}
+
+			return true;
+		}
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// GameZoneListArg *arg = (GameZoneListArg *)argument;
+		GameZoneListRes *res = (GameZoneListRes *)result;
+		if( GetGameZone( res->games, res->zones ) )
+		{
+			res->handle = _HANDLE_END;
+			res->retcode = GNET::ERR_SUCCESS;
+		}
+
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// GameZoneListArg *arg = (GameZoneListArg *)argument;
+		// GameZoneListRes *res = (GameZoneListRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

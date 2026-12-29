@@ -1,0 +1,119 @@
+
+#ifndef __GNET_DBHOMESTORAGETRADE_HPP
+#define __GNET_DBHOMESTORAGETRADE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomebase"
+#include "ghomestorehouse"
+#include "ghomestoragesyncdata"
+#include "dbhomestoragetradearg"
+
+
+namespace GNET
+{
+
+class DBHomeStorageTrade : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomestoragetrade"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeStorageTradeArg *arg = (DBHomeStorageTradeArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+
+		Marshal::OctetsStream key, value, keysrc, valuestatus;
+		int src = arg->roleid;
+		int dst = arg->homeowner.roleid;
+
+		try
+		{
+			StorageEnv::Storage * pplayer = StorageEnv::GetStorage("homeplayer");
+			StorageEnv::Storage * pstorage = StorageEnv::GetStorage("homestorage");
+			StorageEnv::Storage * ptreasure = StorageEnv::GetStorage("hometreasure");
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::Storage * pequipment = StorageEnv::GetStorage("equipment");
+			StorageEnv::Storage * pstorehouse = StorageEnv::GetStorage("storehouse");
+			StorageEnv::Storage * pstorehouse2 = StorageEnv::GetStorage("storehouse2");
+			StorageEnv::CommonTransaction txn;
+			try{
+				key << dst;
+				keysrc << src;
+
+                GHomeBase old;
+                if( pplayer->find( key, value, txn ) )
+                {
+                    value >> old;
+                    if( arg->homeowner.timestamp-old.timestamp <=0 )
+                    {
+                        Log::log(LOG_ERR,"HomeTrade, fatal, timestamp mismatch. %d<%d", arg->homeowner.timestamp, old.timestamp);
+						throw DbException(DB_VERIFY_BAD);
+                    }
+                }
+				else
+				{
+                    res->retcode = ERR_VERIFYFAILED;
+					return;
+				}
+				Log::formatlog("home", "trade, type=%d:timestamp=%u:src=%d:dst=%d", arg->tradetype, arg->syncdata.timestamp, arg->roleid, arg->homeowner.roleid);
+				GRoleStatus status;
+				Marshal::OctetsStream(pstatus->find(keysrc,txn)) >> status;
+				if(arg->syncdata.timestamp-status.timestamp<=0)
+				{
+					Log::log(LOG_ERR,"HomeTrade, timestamp mismatch. %d<%d",arg->syncdata.timestamp, status.timestamp);
+					throw DbException(DB_VERIFY_BAD);
+				}
+				status.timestamp = arg->syncdata.timestamp;
+				status.money = arg->syncdata.money;
+				status.storesize = arg->syncdata.storesize;
+				status.inventory_size = arg->syncdata.inv_size;
+				pstatus->insert(keysrc, Marshal::OctetsStream()<<status, txn);
+				pinventory->insert(keysrc, Marshal::OctetsStream()<<arg->syncdata.inventory, txn);
+				pequipment->insert(keysrc, Marshal::OctetsStream()<<arg->syncdata.equipment, txn);
+				if(arg->syncdata.data_mask & PUTROLE_STOREHOUSE)
+				{
+					pstorehouse->insert(keysrc, Marshal::OctetsStream() << arg->syncdata.storehouse, txn );
+					pstorehouse2->insert(keysrc, Marshal::OctetsStream() << arg->syncdata.storehouse2, txn );
+				}
+							
+				pplayer->insert(Marshal::OctetsStream()<<dst,Marshal::OctetsStream()<<(arg->homeowner),txn);
+				pstorage->insert(Marshal::OctetsStream()<< dst, Marshal::OctetsStream()<<(arg->storage), txn);
+				ptreasure->insert(Marshal::OctetsStream()<< (arg->treasure.tid), Marshal::OctetsStream()<<(arg->treasure), txn);
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "HomeTrade, src=%d, dst=%d, what=%s\n", src, dst, e.what() );
+			res->retcode = ERR_EXCEPTION;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeStorageTradeArg *arg = (DBHomeStorageTradeArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

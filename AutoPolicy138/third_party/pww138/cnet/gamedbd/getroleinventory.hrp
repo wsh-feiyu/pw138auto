@@ -1,0 +1,74 @@
+
+#ifndef __GNET_GETROLEINVENTORY_HPP
+#define __GNET_GETROLEINVENTORY_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "dbbuffer.h"
+#include "roleid"
+#include "groleinventory"
+#include "roleinventoryres"
+
+namespace GNET
+{
+
+class GetRoleInventory : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "getroleinventory"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		RoleId *arg = (RoleId *)argument;
+		RoleInventoryRes *res = (RoleInventoryRes *)result;
+		Marshal::OctetsStream key;
+
+		LOG_TRACE( "GetRoleInventory, roleid=%d.\n", arg->id );
+
+		try
+		{
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::Storage * pequipment = StorageEnv::GetStorage("equipment");
+			StorageEnv::Storage * ptaskinventory = StorageEnv::GetStorage("taskinventory");
+			StorageEnv::AtomTransaction txn;
+			try
+			{
+				key << *arg;
+				Marshal::OctetsStream(pinventory->find( key, txn )) >> res->inventory;
+				Marshal::OctetsStream(pequipment->find( key, txn )) >> res->equipment;
+				Marshal::OctetsStream(ptaskinventory->find( key, txn )) >> res->taskinventory;
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException ee( DB_OLD_VERSION );
+				txn.abort( ee );
+				throw ee;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "GetRoleInventory, roleid=%d, what=%s\n", arg->id, e.what() );
+			res->retcode = ERR_DATANOTFIND;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// RoleId *arg = (RoleId *)argument;
+		// RoleInventoryRes *res = (RoleInventoryRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

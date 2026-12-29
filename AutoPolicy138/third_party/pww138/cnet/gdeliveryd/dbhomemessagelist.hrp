@@ -1,0 +1,61 @@
+
+#ifndef __GNET_DBHOMEMESSAGELIST_HPP
+#define __GNET_DBHOMEMESSAGELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomemessageentry"
+#include "ghomemessage"
+#include "dbhomemessagelistarg"
+#include "dbhomemessagelistres"
+
+#include "gamedbclient.hpp"
+#include "homemanager.h"
+
+namespace GNET
+{
+
+class DBHomeMessageList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomemessagelist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeMessageListArg *arg = (DBHomeMessageListArg *)argument;
+		// DBHomeMessageListRes *res = (DBHomeMessageListRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeMessageListArg *arg = (DBHomeMessageListArg *)argument;
+		DBHomeMessageListRes *res = (DBHomeMessageListRes *)result;
+        DEBUG_PRINT("dbhomemessagelist: received. res->msgs.size()=%d,res->handle.size()=%d retcode=%d\n",
+                res->homes.size(),res->handle.size(), res->retcode);
+		if( !HomeManager::GetInstance()->CheckHomeLoadPage(HomeManager::HOME_LOAD_MESSAGES,
+			arg->handle, res->handle, res->retcode) ) return;
+        if ( res->retcode==ERR_SUCCESS )
+        {
+            HomeManager::GetInstance()->InsertMessages(
+                    res->homes,
+                    res->handle.size()==0
+                );
+        }
+        if ( res->handle.size()!=0 )
+        {   
+            HomeManager::GetInstance()->SendHomeLoadRequest(RPC_DBHOMEMESSAGELIST, DBHomeMessageListArg(res->handle));
+        }
+	}
+
+	void OnTimeout()
+	{
+		HomeManager::GetInstance()->FailHomeLoad("dbhomemessagelist timeout");
+	}
+
+};
+
+};
+#endif

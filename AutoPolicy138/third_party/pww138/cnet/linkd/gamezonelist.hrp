@@ -1,0 +1,70 @@
+
+#ifndef __GNET_GAMEZONELIST_HPP
+#define __GNET_GAMEZONELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "zone"
+#include "gamezonelistarg"
+#include "gamezonelistres"
+#include "deliveryclient.hpp"
+#include "linkserver.hpp"
+namespace GNET
+{
+
+class GameZoneList : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "gamezonelist"
+#undef	RPC_BASECLASS
+
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream &osArg)
+	{
+		// TODO
+		// GameZoneListArg arg;
+		// osArg >> arg;
+		if( DeliveryClient::GetInstance()->SendProtocol( *this ) )
+		{
+			LinkServer::GetInstance()->ChangeState(proxy_sid,&state_GameZoneListReceive);
+			DEBUG_PRINT("\t*****linkd:: change to gamezonelistReceive state*****\n");
+			return true;
+		}
+		else
+		{
+			SetResult(GameZoneListRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess( Manager::Session::ID proxy_sid, const OctetsStream & osArg, const OctetsStream & osRes )
+	{
+		// TODO
+		// GameZoneListArg arg;
+		// osArg >> arg;
+		GameZoneListRes res;
+		osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+		if (res.retcode != ERR_SUCCESS) return;
+		if (res.handle == _HANDLE_END)
+		{
+			LinkServer::GetInstance()->ChangeState(proxy_sid,&state_RoleAllList);
+			DEBUG_PRINT("\t*****linkd:: change to rolealllist state*****\n");
+		}	
+		else
+		{
+			LinkServer::GetInstance()->ChangeState(proxy_sid,&state_GameZoneList);
+			DEBUG_PRINT("\t*****linkd:: change to gamezonelist state*****\n");
+		}
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

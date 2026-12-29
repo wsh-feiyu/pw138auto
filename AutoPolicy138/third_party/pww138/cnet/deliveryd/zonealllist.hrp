@@ -1,0 +1,59 @@
+
+#ifndef __GNET_ZONEALLLIST_HPP
+#define __GNET_ZONEALLLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "zone"
+#include "zonealllistarg"
+#include "zonealllistres"
+#include "qqdbclient.hpp"
+#include "usergamezonelist.hrp"
+namespace GNET
+{
+
+class ZoneAllList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "zonealllist"
+#undef	RPC_BASECLASS
+	void * m_cookie;
+	public:
+		void SetCookie( void * cookie ) { m_cookie = cookie; }
+		void * GetCookie( ) { return m_cookie; }
+		void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+		{
+			// TODO
+			// ZoneAllListArg *arg = (ZoneAllListArg *)argument;
+			ZoneAllListRes *res = (ZoneAllListRes *)result;
+
+			res->retcode = ERR_SERVERNOTSUPPLY;
+			Log::log( LOG_ERR, "Do not call ZoneAllList through deliver." );
+		}
+
+		void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+		{
+			// TODO
+			// ZoneAllListArg *arg = (ZoneAllListArg *)argument;
+			ZoneAllListRes *res = (ZoneAllListRes *)result;
+
+			UserGameZoneList * rpc = dynamic_cast<UserGameZoneList *>( (Protocol*)GetCookie() );
+			if( rpc )
+			{
+				rpc->SetResult( res->retcode, res->handle, res->zoneids );
+				rpc->SendToSponsor( );
+				rpc->Destroy();
+			}
+			SetCookie( NULL );
+		}
+
+		void OnTimeout( )
+		{
+			// TODO Client Only
+		}
+
+};
+
+};
+#endif

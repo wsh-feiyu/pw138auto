@@ -1,0 +1,124 @@
+
+#ifndef __GNET_MATRIXPASSWD_HPP
+#define __GNET_MATRIXPASSWD_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "matrixpasswdarg"
+#include "matrixpasswdres"
+#include "matrixchallenge.hpp"
+#include "cardchecker.h"
+#include "mobilechecker.h"
+#include "../include/localmacro.h"
+
+namespace GNET
+{
+
+class MatrixPasswd : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "matrixpasswd"
+#undef	RPC_BASECLASS
+
+	Manager::Session::ID link_save_sid;
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// MatrixPasswdArg *arg = (MatrixPasswdArg *)argument;
+		// MatrixPasswdRes *res = (MatrixPasswdRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		MatrixPasswdRes *res = (MatrixPasswdRes *)result;
+		GLinkServer *lsm=GLinkServer::GetInstance();
+		DEBUG_PRINT ("glinkd::receive matrixpasswd. retcode=%d,algorithm=%x,matrix=%d\n", 
+				res->retcode, res->algorithm, res->matrix.size());
+		
+		if (!lsm->ValidSid(link_save_sid)) return;
+		if(res->retcode)
+		{
+			if(res->retcode==ERR_INVALID_ACCOUNT)
+				res->retcode = ERR_INVALID_PASSWORD;
+			lsm->SessionError(link_save_sid, res->retcode, "Server error.");
+			return;
+		}
+
+		SessionInfo *pInfo = &lsm->sessions[link_save_sid];
+		if (res->response != pInfo->response)
+		{
+			lsm->SessionError(link_save_sid, ERR_INVALID_PASSWORD, "Invalid Login.");
+			return;
+		}
+		//lsm->useridmap[link_save_sid] = res->userid;
+		//lsm->logintimemap[link_save_sid] = time(NULL);
+		pInfo->userid = res->userid;
+		pInfo->login_time = time(NULL);
+		//判断用户是否需要更新密码或密保卡
+		if(res->algorithm & ALGORITHM_PASSWORD_OBSOLETE)
+			pInfo->passwd_flag |= 0x01;
+		if(res->algorithm & ALGORITHM_CARD_OBSOLETE)
+			pInfo->passwd_flag |= 0x02;
+		if(res->algorithm & ALGORITHM_MISSING_ACCOUNTINFO1)
+			pInfo->accountinfo_flag |= 0x01;
+		if(res->algorithm & ALGORITHM_MISSING_ACCOUNTINFO2)
+			pInfo->accountinfo_flag |= 0x02;
+
+		switch(res->algorithm & ALGORITHM_MASK_HIGH)
+		{
+			case ALGORITHM_CARD:
+			{
+				lsm->ChangeState(link_save_sid,&state_GVerifyMatrix);
+				CardChecker* checker = new CardChecker(
+						res->userid, 
+						byteorder_32((((struct sockaddr_in*)(pInfo->peer))->sin_addr.s_addr)),
+						(unsigned char*)res->matrix.begin()
+						);
+
+				MatrixChallenge mc(res->algorithm,checker->Challenge());
+				lsm->Send(link_save_sid, mc);
+				lsm->AddChecker(link_save_sid, checker);
+				break;
+			}
+			case ALGORITHM_HANDSET:
+			{
+				lsm->ChangeState(link_save_sid,&state_GVerifyMatrix);
+				MatrixChecker * checker = MobileCheckerFactory::Instance().Create(
+						res->userid,
+						byteorder_32((( (struct sockaddr_in*)(pInfo->peer))->sin_addr.s_addr)),
+						res->algorithm, res->matrix
+						);
+
+				MatrixChallenge mc(res->algorithm, checker->Challenge());
+				lsm->Send(link_save_sid, mc);
+				lsm->AddChecker(link_save_sid, checker);
+				break;
+			}
+			default:
+			{
+				//change state to keyexchgsend
+				lsm->ChangeState(link_save_sid,&state_GKeyExchgSend);
+
+				//send keyexchange protocol
+				KeyExchange keyexchange(PROTOCOL_KEYEXCHANGE);
+				keyexchange.Setup(pInfo->identity, pInfo->response, lsm, link_save_sid);
+				lsm->Send(link_save_sid, keyexchange);
+				//log user's login information
+				Octets& username = pInfo->identity;
+				Log::login(username,res->userid,link_save_sid,inet_ntoa(((const struct sockaddr_in*)pInfo->peer)->sin_addr));
+				break;
+			}
+		}
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

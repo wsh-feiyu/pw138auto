@@ -1,0 +1,101 @@
+
+#ifndef __GNET_MSGRETRIEVEOFFLINE_HPP
+#define __GNET_MSGRETRIEVEOFFLINE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "msg"
+#include "msgretrieveofflinearg"
+#include "msgretrieveofflineres"
+#include "qqaddfriend.hpp"
+#include "qqaddfriend_re.hpp"
+#include "conv_charset.h"
+namespace GNET
+{
+
+class MsgRetrieveOffline : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "msgretrieveoffline"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// MsgRetrieveOfflineArg *arg = (MsgRetrieveOfflineArg *)argument;
+		// MsgRetrieveOfflineRes *res = (MsgRetrieveOfflineRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		MsgRetrieveOfflineArg *arg = (MsgRetrieveOfflineArg *)argument;
+		MsgRetrieveOfflineRes *res = (MsgRetrieveOfflineRes *)result;
+		if (res->retcode == ERR_SUCCESS)
+		{
+			if (res->handle != _HANDLE_END)
+			{
+				MsgRetrieveOffline* rpc=(MsgRetrieveOffline*) Rpc::Call(RPC_MSGRETRIEVEOFFLINE,MsgRetrieveOfflineArg(arg->userid,res->handle));
+				LinkClient::GetInstance()->SendProtocol(rpc);
+			}
+		}
+#ifdef _TESTCODE
+		//display offline msg
+		if (res->msgs.size()>0)
+		{
+			DEBUG_PRINT("***********Your offline messages:****************(%d)\n",res->handle);
+		}
+		for (size_t i=0;i<res->msgs.size();i++)
+		{
+			Msg& msg=res->msgs[i];
+			time_t time=(time_t) msg.time;
+			switch (msg.type)
+			{
+			case _MSG_CONVERSATION:
+			{
+				DEBUG_PRINT("%s:\tfrom (zoneid=%d,roleid=%d) to your (zoneid=%d,roleid=%d)",ctime(&time),msg.srczoneid,msg.srcroleid,msg.dstzoneid,msg.dstroleid);
+				DEBUG_PRINT(" MSG::%.*s\n",msg.msg.size(),(char*)msg.msg.begin());
+				break;
+			}
+			case _MSG_ADDFRD_RQST:
+			{
+				QQAddFriend qqaf(PROTOCOL_QQADDFRIEND);
+				OctetsStream os(msg.msg);
+				os>>qqaf;
+				Octets srcname_gbk,dstname_gbk;
+				conv_charset("UCS2","GBK",qqaf.srcrolename,srcname_gbk);
+				conv_charset("UCS2","GBK",qqaf.dstrolename,dstname_gbk);
+				DEBUG_PRINT("client::offlinemsg:qqaddfriend=> Player(r=%d,z=%d) %.*s want to add you(r=%d,z=%d) %.*s as his friend.\n",qqaf.srcroleid,qqaf.srczoneid,srcname_gbk.size(),(char*) srcname_gbk.begin(),qqaf.dstroleid,qqaf.dstzoneid,dstname_gbk.size(),(char*)dstname_gbk.begin());
+				LinkClient::GetInstance()->SendProtocol(QQAddFriend_Re(ERR_ADDFRD_AGREE,qqaf.srcroleid,qqaf.srczoneid,qqaf.srcrolename,qqaf.dstroleid,qqaf.dstzoneid,qqaf.dstrolename,_SID_INVALID));
+				break;
+			}
+			case _MSG_ADDFRD_RE:
+			{
+				QQAddFriend_Re qqaf(PROTOCOL_QQADDFRIEND);
+				OctetsStream os(msg.msg);
+				os>>qqaf;
+				Octets srcname_gbk,dstname_gbk;
+				conv_charset("UCS2","GBK",qqaf.srcrolename,srcname_gbk);
+				conv_charset("UCS2","GBK",qqaf.dstrolename,dstname_gbk);
+				
+				if  (qqaf.result==ERR_ADDFRD_REFUSE)
+					DEBUG_PRINT("client::offlinemsg:qqaddfriend_re=> Player(r=%d,z=%d) %.*s refused to add you(r=%d,z=%d) %.*s as his friend.\n",qqaf.dstroleid,qqaf.dstzoneid,dstname_gbk.size(),(char*) dstname_gbk.begin(),qqaf.srcroleid,qqaf.srczoneid,srcname_gbk.size(),(char*)srcname_gbk.begin());
+				if  (qqaf.result==ERR_ADDFRD_AGREE)
+					DEBUG_PRINT("client::offlinemsg:qqaddfriend_re=> Player(r=%d,z=%d) %.*s agreed to add you(r=%d,z=%d) %.*s as his friend.\n",qqaf.dstroleid,qqaf.dstzoneid,dstname_gbk.size(),(char*) dstname_gbk.begin(),qqaf.srcroleid,qqaf.srczoneid,srcname_gbk.size(),(char*)srcname_gbk.begin());
+				break;
+			}
+			}// end switch
+		}
+#endif
+
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

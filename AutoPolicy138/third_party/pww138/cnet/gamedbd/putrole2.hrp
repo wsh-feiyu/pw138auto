@@ -1,0 +1,147 @@
+
+#ifndef __GNET_PUTROLE2_HPP
+#define __GNET_PUTROLE2_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "dbbuffer.h"
+#include "rolepair2"
+
+#include "gamedbmanager.h"
+
+namespace GNET
+{
+
+class PutRole2 : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "putrole2"
+#undef	RPC_BASECLASS
+
+	bool SaveData(RolePair2 *arg, RpcRetcode *res)
+	{
+		Marshal::OctetsStream key;
+		Marshal::OctetsStream value_status, value_inventory, value_equipment,
+							value_taskinventory, value_storehouse;
+		try
+		{
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::Storage * pequipment = StorageEnv::GetStorage("equipment");
+			StorageEnv::Storage * ptaskinventory = StorageEnv::GetStorage("taskinventory");
+			StorageEnv::Storage * pstorehouse = StorageEnv::GetStorage("storehouse");
+			StorageEnv::Storage * ptask = StorageEnv::GetStorage("task");
+			StorageEnv::Storage * ptaskcomplete = StorageEnv::GetStorage("taskcomplete");
+			StorageEnv::Storage * ptaskfinishtime = StorageEnv::GetStorage("taskfinishtime");
+			StorageEnv::Storage * pstorehouse2 = StorageEnv::GetStorage("storehouse2");
+			
+			if ( arg->key.id != arg->value.id )
+			{
+				Log::log(LOG_ERR,"PutRole2, fatal, key.id(%d)!=value.id(%d)\n",arg->key.id,arg->value.id);
+				res->retcode = ERR_VERIFYFAILED;
+				return true;
+			}
+			StorageEnv::CommonTransaction txn;
+			try
+			{
+				key << arg->key;
+				GRoleStatus	status, old;
+				GRoleDetail2ToStatus( arg->value, status );
+
+				Marshal::OctetsStream( pstatus->find( key, txn ) ) >> old;
+				if(arg->value.timestamp-old.timestamp<=0)
+				{
+					Log::log(LOG_ERR,"PutRole2, fatal, timestamp mismatch. %d<%d",arg->value.timestamp, old.timestamp);
+					res->retcode = ERR_VERIFYFAILED;
+					return true;
+				}
+				if( (arg->data_mask & PUTROLE_MONEY)==0 )
+					status.money = old.money;
+				pstatus->insert( key, Marshal::OctetsStream() << status, txn );
+
+				if( arg->data_mask & PUTROLE_INVENTORY )
+					pinventory->insert( key, Marshal::OctetsStream() << arg->value.inventory, txn );
+				if( arg->data_mask & PUTROLE_EQUIPMENT )
+					pequipment->insert( key, Marshal::OctetsStream() << arg->value.equipment, txn );
+				if( arg->data_mask & PUTROLE_TASKINVENTORY )
+					ptaskinventory->insert( key, Marshal::OctetsStream() << arg->value.taskinventory, txn );
+				if( arg->data_mask & PUTROLE_STOREHOUSE )
+				{
+					pstorehouse->insert( key, Marshal::OctetsStream() << arg->value.storehouse, txn );
+					pstorehouse2->insert(key,Marshal::OctetsStream() << arg->value.storehouse2,txn);
+				}
+				if( arg->data_mask & PUTROLE_TASK )
+					ptask->insert( key, arg->value.task_data, txn );
+				if( arg->data_mask & PUTROLE_TASKCOMPLETE )
+					ptaskcomplete->insert( key, arg->value.task_complete, txn );
+				if( arg->data_mask & PUTROLE_TASKFINISHTIME)
+					ptaskfinishtime->insert( key, arg->value.task_finishtime, txn );
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException ee( DB_OLD_VERSION );
+				txn.abort( ee );
+				throw ee;
+			}
+		}
+		catch ( DbException e )
+		{
+			res->retcode = -1;
+			if(e.get_errno()==DB_LOCK_DEADLOCK)
+				return false;
+			else
+				Log::log( LOG_ERR, "PutRole2, roleid=%d, what=%s\n", arg->key.id, e.what() );
+		}
+		return true;
+	}
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		RolePair2 *arg = (RolePair2 *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+
+		LOG_TRACE( "PutRole2, roleid=%d mask=%d timestamp=%d priority=%d.\n", arg->key.id, arg->data_mask, 
+				arg->value.timestamp, arg->priority);
+
+		GameDBManager::GetInstance()->UpdateLevel(arg->value.level);
+		GameDBManager::GetInstance()->UpdateMoney(((int64_t)arg->value.money)+arg->value.storehouse.money);
+		GameDBManager::GetInstance()->UpdateRole( arg->value.id,
+						arg->value.money, arg->value.inventory, (arg->data_mask&PUTROLE_STOREHOUSE),
+						arg->value.storehouse.money, arg->value.storehouse.inv);
+		int extend = 100000;
+		int retry = arg->priority;
+		if(retry > 3)
+			retry = 3;
+		do
+		{
+			if(SaveData(arg,res) || retry<=0)
+				break;
+			usleep(extend);
+			//extend += 900000;
+			extend = 1000000;
+			retry--;
+		}while(true);
+
+		if(res->retcode != ERR_SUCCESS)
+			Log::log( LOG_ERR, "PutRole2, roleid=%d, priority=%d, retry failed\n", arg->key.id, arg->priority);
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// RolePair2 *arg = (RolePair2 *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

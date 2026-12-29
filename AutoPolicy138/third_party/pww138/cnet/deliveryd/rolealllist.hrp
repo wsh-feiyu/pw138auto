@@ -1,0 +1,94 @@
+
+#ifndef __GNET_ROLEALLLIST_HPP
+#define __GNET_ROLEALLLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "role"
+#include "rolealllistarg"
+#include "rolealllistres"
+#include "qqdbclient.hpp"
+
+#include "deliveryserver.hpp"
+namespace GNET
+{
+
+class RoleAllList : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "rolealllist"
+#undef	RPC_BASECLASS
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream &osArg)
+	{
+		// TODO
+		RoleAllListArg arg;
+		osArg >> arg;
+		//use cache
+		{
+			DeliveryServer* dsm=DeliveryServer::GetInstance();
+			Thread::RWLock::RDScoped l(dsm->locker_usmap);
+			DeliveryServer::UserSessionMap::iterator it=dsm->usmap.find(arg.userid);	
+			
+			RoleAllListRes res(ERR_SUCCESS,_HANDLE_END);
+			if (it!=dsm->usmap.end() && (*it).second.blFromCache)
+			{
+				RoleStatusMap::iterator itr=(*it).second.rolestatus.begin();
+				for (;itr!=(*it).second.rolestatus.end();itr++)
+				{
+					res.roles.add(Role((*itr).first.zoneid,(*itr).first.roleid,(*itr).second.name,_STATUS_HIDDEN));
+				}
+				SetResult(res);
+				SendToSponsor();
+				return false; //return the result directly
+			}
+		}
+		if(GNET::QQDBClient::DispatchProtocol( arg.userid, *this )) 
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(RoleAllListRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess( Manager::Session::ID proxy_sid, const OctetsStream & osArg, const OctetsStream & osRes )
+	{
+		// TODO
+		RoleAllListArg arg;
+		osArg >> arg;
+		RoleAllListRes res;
+		osRes >> res;
+		if (res.retcode != ERR_SUCCESS && res.retcode != ERR_TOBECONTINUE)
+			return;
+
+		DeliveryServer* dsm=DeliveryServer::GetInstance();
+		Thread::RWLock::WRScoped l(dsm->locker_usmap);
+		DeliveryServer::UserSessionMap::iterator it=dsm->usmap.find(arg.userid);	
+		if (it==dsm->usmap.end()) return;
+		for (size_t i=0;i<res.roles.size();i++)
+		{
+			Role& role=res.roles[i];
+			(*it).second.rolestatus[roleid_t(role.zoneid,role.roleid)]=role_info_t(_STATUS_HIDDEN,role.rolename);
+		}
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+		DEBUG_PRINT("delivery::role list is\n");
+		RoleStatusMap::iterator itr;
+		for (itr=(*it).second.rolestatus.begin();itr!=(*it).second.rolestatus.end();itr++)
+		{
+			DEBUG_PRINT("\troleid=%d, zoneid=%d, rolename=%.*s, status=%d\n",(*itr).first.roleid,(*itr).first.zoneid,(*itr).second.name.size(),(char*)(*itr).second.name.begin(),(*itr).second.status);
+		}
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

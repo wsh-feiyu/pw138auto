@@ -1,0 +1,117 @@
+
+#ifndef __GNET_DBHOMETERRAINDRAFTLIST_HPP
+#define __GNET_DBHOMETERRAINDRAFTLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghometerraindraft"
+#include "dbhometerraindraftlistarg"
+#include "dbhometerraindraftlistres"
+
+namespace GNET
+{
+
+class ListHomeTerrainDraftQuery : public StorageEnv::IQuery
+{
+    std::vector<GHomeTerrainDraft>* plist;
+    GHomeTerrainDraft hometerrain;
+    int size;
+	Octets last;
+public:
+    ListHomeTerrainDraftQuery(std::vector<GHomeTerrainDraft>* p) : plist(p), size(0)
+    {
+    }
+
+    bool Update( StorageEnv::Transaction& txn, Octets& key, Octets& value)
+    {
+        try
+        {
+            if( size > 128 * 1024 )
+			{
+				last = key;
+                return false;
+			}
+
+            Marshal::OctetsStream stream(value), keystream(key);
+            int id;
+            stream >> hometerrain;
+            keystream >> id;
+            if( !stream.eos() || !keystream.eos() || id != hometerrain.tid ) throw Marshal::Exception();
+            plist->push_back(hometerrain);
+            size += 20 + hometerrain.data.size();
+        } catch ( Marshal::Exception & ) {
+            Log::log( LOG_ERR, "ListHomeTerrainDraftQuery, error unmarshal.");
+            throw DbException(DB_OLD_VERSION);
+        }
+        return true;
+    }
+	const Octets& GetHandle() { return last; }
+};
+
+class DBHomeTerrainDraftList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhometerraindraftlist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeTerrainDraftListArg *arg = (DBHomeTerrainDraftListArg *)argument;
+		DBHomeTerrainDraftListRes *res = (DBHomeTerrainDraftListRes *)result;
+		res->retcode = ERR_VERIFYFAILED;
+		res->drafts.clear();
+		res->handle.clear();
+
+        Marshal::OctetsStream key, value;
+        ListHomeTerrainDraftQuery q(&(res->drafts));
+        try
+        {
+            StorageEnv::Storage * phometerrain = StorageEnv::GetStorage("homedraft");
+            if( !phometerrain ) throw DbException(DB_OLD_VERSION);
+            StorageEnv::AtomTransaction txn;
+            try{
+                StorageEnv::Storage::Cursor cursor = phometerrain->cursor( txn );
+                Octets begin = arg->handle;
+                cursor.walk(begin, q );
+				res->handle = q.GetHandle();
+                LOG_TRACE("DBHomeTerrainDraftList, size=%d, handle=%d\n", res->drafts.size(), res->handle.size());
+                res->retcode = ERR_SUCCESS;
+            }
+            catch ( DbException e ) { throw; }
+            catch ( ... )
+            {
+                DbException e( DB_OLD_VERSION );
+                txn.abort( e );
+                throw e;
+            }
+        }
+        catch ( DbException e )
+        {   
+            Log::log( LOG_ERR, "DBHomeTerrainDraftList, what=%s.\n", e.what() );
+            if(e.get_errno()==DB_LOCK_DEADLOCK)
+                res->retcode = ERR_AGAIN;
+            else
+                res->retcode = ERR_AS_BID_NOTFOUND;
+        }
+		catch( ... ) { res->retcode = ERR_VERIFYFAILED; }
+		if( res->retcode != ERR_SUCCESS ) { res->drafts.clear(); res->handle.clear(); }
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeTerrainDraftListArg *arg = (DBHomeTerrainDraftListArg *)argument;
+		// DBHomeTerrainDraftListRes *res = (DBHomeTerrainDraftListRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

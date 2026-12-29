@@ -1,0 +1,113 @@
+
+#ifndef __GNET_DBHOMEMERGE_HPP
+#define __GNET_DBHOMEMERGE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomedata"
+#include "ghomebase"
+#include "ghomestoragesyncdata"
+#include "dbhomemergearg"
+
+
+namespace GNET
+{
+
+class DBHomeMerge : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomemerge"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeMergeArg *arg = (DBHomeMergeArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+
+		Marshal::OctetsStream key, value, valuestatus;
+
+		try
+		{
+			StorageEnv::Storage * pplayer = StorageEnv::GetStorage("homeplayer");
+			StorageEnv::Storage * phome = StorageEnv::GetStorage("homedata");
+			StorageEnv::Storage * pterrain = StorageEnv::GetStorage("hometerrain");
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::Storage * pstorehouse = StorageEnv::GetStorage("storehouse");
+			StorageEnv::Storage * pstorehouse2 = StorageEnv::GetStorage("storehouse2");
+			StorageEnv::CommonTransaction txn;
+			try{
+				key << arg->roleid;
+
+                GHomeBase old;
+                if( pplayer->find( key, value, txn ) )
+                {
+                    value >> old;
+                    if( arg->homeowner.timestamp-old.timestamp <=0 )
+                    {
+                        Log::log(LOG_ERR,"DBHomeMerge fatal, timestamp mismatch. %d<%d", arg->homeowner.timestamp, old.timestamp);
+						throw DbException(DB_VERIFY_BAD);
+                    }
+				}
+				pplayer->insert(Marshal::OctetsStream()<<(arg->roleid),Marshal::OctetsStream()<<(arg->homeowner),txn);
+				GRoleStatus status;
+				Marshal::OctetsStream(pstatus->find(key,txn)) >> status;
+				if(arg->syncdata.timestamp-status.timestamp<=0)
+				{
+					Log::log(LOG_ERR,"DBHomeMerge, timestamp mismatch. %d<%d",arg->syncdata.timestamp, status.timestamp);
+					throw DbException(DB_VERIFY_BAD);
+				}
+				status.timestamp = arg->syncdata.timestamp;
+				status.money = arg->syncdata.money;
+				status.storesize = arg->syncdata.storesize;
+				status.inventory_size = arg->syncdata.inv_size;
+				pstatus->insert(key, Marshal::OctetsStream()<<status, txn);
+				pinventory->insert(key, Marshal::OctetsStream()<<arg->syncdata.inventory, txn);
+
+				for(std::vector<int>::const_iterator it = arg->oldhids.begin(), ie = arg->oldhids.end(); it != ie; ++it)
+					phome->del( Marshal::OctetsStream() << (*it), txn);
+				phome->insert(Marshal::OctetsStream()<< (arg->newhome.hid), Marshal::OctetsStream()<<(arg->newhome), txn);
+				for(std::vector<GHomeTerrain>::const_iterator it = arg->terrains.begin(), ie = arg->terrains.end(); it != ie; ++it)
+				pterrain->insert(Marshal::OctetsStream()<< (it->tid), Marshal::OctetsStream()<<(*it), txn);
+
+				if(arg->syncdata.data_mask & PUTROLE_STOREHOUSE)
+				{
+					pstorehouse->insert(key, Marshal::OctetsStream() << arg->syncdata.storehouse, txn );
+					pstorehouse2->insert(key, Marshal::OctetsStream() << arg->syncdata.storehouse2, txn );
+				}
+							
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "DBHomeMerge, roleid=%d, what=%s\n", arg->roleid, e.what() );
+			res->retcode = ERR_EXCEPTION;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeMergeArg *arg = (DBHomeMergeArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

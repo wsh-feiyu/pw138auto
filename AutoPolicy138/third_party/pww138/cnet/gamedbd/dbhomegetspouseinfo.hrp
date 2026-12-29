@@ -1,0 +1,98 @@
+#ifndef __GNET_DBHOMEGETSPOUSEINFO_HPP
+#define __GNET_DBHOMEGETSPOUSEINFO_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "roleid"
+#include "grolebase"
+
+#include "dbhomegetspouseinfoarg"
+#include "dbhomegetspouseinfores"
+
+namespace GNET
+{
+
+class DBHomeGetSpouseInfo : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomegetspouseinfo"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeGetSpouseInfoArg *arg = (DBHomeGetSpouseInfoArg *)argument;
+		DBHomeGetSpouseInfoRes *res = (DBHomeGetSpouseInfoRes *)result;
+
+        try
+        {
+            StorageEnv::Storage * pbase = StorageEnv::GetStorage("base");
+            StorageEnv::AtomTransaction txn;
+            try
+            {
+				Marshal::OctetsStream key, value, skey, svalue;
+				RoleId qid, spouseid;
+				GRoleBase qbase, spousebase;
+				
+				qid.id = arg->roleid;
+
+				key << qid;
+				if( ! pbase->find(key, value, txn) )
+				{
+					res->retcode = -1;
+					return;
+				}
+
+				value >> qbase;
+				res->rolename = qbase.name;
+				res->spouseid = qbase.spouse;
+				if( res->spouseid == 0 ) // ¶ÀÉí
+				{
+					res->retcode = 0;
+					return;
+				}
+
+				spouseid.id = res->spouseid; // TODO
+				skey << spouseid;
+				if( ! pbase->find(skey, svalue, txn) )
+				{
+					res->retcode = -1;
+					return;
+				}
+				svalue >> spousebase;
+				res->spousename = spousebase.name;
+				res->retcode = 0;
+	
+            }
+            catch ( DbException e ) { throw; }
+            catch ( ... )
+            {
+                DbException ee( DB_OLD_VERSION );
+                txn.abort( ee );
+                throw ee;
+            }
+        }
+        catch ( DbException e )
+        {
+            Log::log( LOG_ERR, "GetSpouseInfo, what=%s\n", e.what() );
+            res->retcode = -1;
+        }
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeGetSpouseInfoArg *arg = (DBHomeGetSpouseInfoArg *)argument;
+		// DBHomeGetSpouseInfoRes *res = (DBHomeGetSpouseInfoRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

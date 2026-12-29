@@ -1,0 +1,150 @@
+
+#ifndef __GNET_FRIENDALLLIST_HPP
+#define __GNET_FRIENDALLLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "friendbrief"
+#include "friendalllistarg"
+#include "friendalllistres"
+
+#include "sendmsg.hpp"
+#include "statusannounce.hpp"
+#include "rolestatusannounce.hpp"
+#include "qqaddfriend.hpp"
+#include "frienddel.hrp"
+#include "msgretrieveoffline.hrp"
+#include "conv_charset.h"
+//#include "friendamendlist.hrp"
+namespace GNET
+{
+#ifdef _TESTCODE
+void* __sendmsg(void*)
+{
+	char s[]="This is a test message.";
+	SendMsg sendmsg(PROTOCOL_SENDMSG);
+	while (1)
+	{
+	sendmsg.srcroleid=16;
+	sendmsg.srczoneid=1;
+	sendmsg.dstroleid=48;
+	sendmsg.dstzoneid=1;
+	sendmsg.msg=Octets(s,strlen(s));
+	LinkClient::GetInstance()->SendProtocol(&sendmsg);	
+	PollIO::WakeUp();
+	sleep(1);
+	DEBUG_PRINT ("send to %d:%s\n",sendmsg.dstroleid,s);
+	}
+}
+#endif
+
+class FriendAllList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "friendalllist"
+#undef	RPC_BASECLASS
+	void _Testcode(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		//FriendAllListArg *arg = (FriendAllListArg *)argument;
+		//FriendAllListRes *res = (FriendAllListRes *)result;
+		int userid = LinkClient::GetInstance()->userid;
+		//test statusannounce
+		StatusAnnounce statusannounce(userid,_SID_INVALID,_STATUS_HIDDEN);
+		((LinkClient*)manager)->SendProtocol(statusannounce);
+		printf("\nclient::change status to _STATUS_HIDDEN.userid=%d\n",userid);
+		//test rolestatus announce
+		((LinkClient*)manager)->SendProtocol(RoleStatusAnnounce(1,userid,_SID_INVALID,_STATUS_ONLINE));
+		printf("\nclient::change role(%d)'s status to _STATUS_ONLINE.\n",userid);
+		//test add friend
+		if (((LinkClient*)manager)->userid==32)
+		{	
+			QQAddFriend qqaf(32,1,Octets("Blader",6),16,1,Octets("Gnolls",6),0);
+			((LinkClient*)manager)->SendProtocol(qqaf);
+			printf("\nclient::Send addfriend query, add Gnolls(roleid=16,zoneid=1) to myrole Blader(roleid=32,zoneid=1)'s friend.\n");
+		}
+		//test retrieve offline Message
+		MsgRetrieveOffline* rpc=(MsgRetrieveOffline*) Rpc::Call(RPC_MSGRETRIEVEOFFLINE,MsgRetrieveOfflineArg(userid,_HANDLE_BEGIN)); 
+		LinkClient::GetInstance()->SendProtocol(rpc);
+		/*	
+		//test del friend
+		if (userid==32)
+		{
+			((LinkClient*)manager)->SendProtocol(Rpc::Call(RPC_FRIENDDEL,FriendDelArg(1,32,1,16)));
+		}
+		*/
+		//test sendmsg
+		/*
+		if (userid==16)
+		{
+			pthread_t thd;
+			pthread_create(&thd,NULL,__sendmsg,NULL);
+		}
+		*/
+	}
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// FriendAllListArg *arg = (FriendAllListArg *)argument;
+		// FriendAllListRes *res = (FriendAllListRes *)result;
+	}
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		FriendAllListArg *arg = (FriendAllListArg *)argument;
+		FriendAllListRes *res = (FriendAllListRes *)result;
+		if (res->retcode == ERR_SUCCESS)
+		{
+			printf("client::receive friendalllist retcode=%d,handle=%d\n",res->retcode,res->handle);
+			if (res->handle != _HANDLE_END)
+			{
+				FriendAllList* rpc=(FriendAllList*) Rpc::Call(RPC_FRIENDALLLIST,FriendAllListArg(arg->userid,res->handle));
+				LinkClient::GetInstance()->SendProtocol(rpc);
+			}
+			else
+			{
+				DEBUG_PRINT("client::Receive whole friendlist. Change state to DataExchgClient");
+				LinkClient::GetInstance()->ChangeState(sid,&state_DataExchangeClient);
+				_Testcode(argument,result,manager,sid);
+			}
+		}
+
+#ifdef _TESTCODE   //by liping
+		// TODO
+		if (res->retcode==ERR_SUCCESS || res->retcode==ERR_TOBECONTINUE)
+		{
+			int size=res->friends.size();
+			if (size>0)
+				printf("\nclient:: Receive friendalllist RPC from linkd\n");
+			for (int i=0;i<size;++i)
+			{
+				FriendBrief& frd=res->friends[i];
+				Octets name_gbk;
+				conv_charset("UCS2","GBK",frd.friendname,name_gbk);
+				
+				printf("\tfriendbrief info name=%.*s zoneid=%d roleid=%d status=%d belongs to (zoneid=%d,roleid=%d)\n",name_gbk.size(),(char*)name_gbk.begin(),frd.frdzoneid,frd.frdroleid,frd.status,frd.zoneid,frd.roleid);
+			}
+		}
+		/*
+		//Send FriendAmendList to LinkServer
+		FriendAmendListArg xarg;
+		xarg.userid=arg->userid;
+		int size=res->friends.size();
+		for (int i=0;i<size;++i)
+		{
+			xarg.amendlist.add(res->friends[i]);
+		}
+		xarg.handle=-1;
+		FriendAmendList* rpc = (FriendAmendList*) Rpc::Call(RPC_FRIENDAMENDLIST,&xarg);
+		manager->Send(sid,rpc);
+		*/
+#endif
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,112 @@
+
+#ifndef __GNET_DBHOMELEASE_HPP
+#define __GNET_DBHOMELEASE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomedata"
+#include "ghomestorehouse"
+#include "ghomebase"
+#include "ghomestoragesyncdata"
+#include "dbhomeleasearg"
+
+
+namespace GNET
+{
+
+class DBHomeLease : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomelease"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeLeaseArg *arg = (DBHomeLeaseArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+
+		Marshal::OctetsStream key, value, valuestatus;
+
+		try
+		{
+			StorageEnv::Storage * pplayer = StorageEnv::GetStorage("homeplayer");
+			StorageEnv::Storage * pstorage = StorageEnv::GetStorage("homestorage");
+			StorageEnv::Storage * phome = StorageEnv::GetStorage("homedata");
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::Storage * pequipment = StorageEnv::GetStorage("equipment");
+			StorageEnv::Storage * pstorehouse = StorageEnv::GetStorage("storehouse");
+			StorageEnv::Storage * pstorehouse2 = StorageEnv::GetStorage("storehouse2");
+			StorageEnv::CommonTransaction txn;
+			try{
+				key << arg->roleid;
+
+                GHomeBase old;
+                if( pplayer->find( key, value, txn ) )
+                {
+                    value >> old;
+                    if( arg->homeowner.timestamp-old.timestamp <=0 )
+                    {
+                        Log::log(LOG_ERR,"DBHomeLease, fatal, timestamp mismatch. %d<%d", arg->homeowner.timestamp, old.timestamp);
+						throw DbException(DB_VERIFY_BAD);
+                    }
+				}
+				GRoleStatus status;
+				Marshal::OctetsStream(pstatus->find(key,txn)) >> status;
+				if(arg->syncdata.timestamp-status.timestamp<=0)
+				{
+					Log::log(LOG_ERR,"DBHomeLease, timestamp mismatch. %d<%d",arg->syncdata.timestamp, status.timestamp);
+					throw DbException(DB_VERIFY_BAD);
+				}
+				status.timestamp = arg->syncdata.timestamp;
+				status.money = arg->syncdata.money;
+				status.storesize = arg->syncdata.storesize;
+				status.inventory_size = arg->syncdata.inv_size;
+				pstatus->insert(key, Marshal::OctetsStream()<<status, txn);
+				pinventory->insert(key, Marshal::OctetsStream()<<arg->syncdata.inventory, txn);
+				pequipment->insert(key, Marshal::OctetsStream()<<arg->syncdata.equipment, txn);
+				if(arg->syncdata.data_mask & PUTROLE_STOREHOUSE)
+				{
+					pstorehouse->insert(key, Marshal::OctetsStream() << arg->syncdata.storehouse, txn );
+					pstorehouse2->insert(key, Marshal::OctetsStream() << arg->syncdata.storehouse2, txn );
+				}
+
+				pplayer->insert(Marshal::OctetsStream()<<(arg->roleid),Marshal::OctetsStream()<<(arg->homeowner),txn);
+				pstorage->insert(Marshal::OctetsStream()<< (arg->roleid), Marshal::OctetsStream()<<(arg->storage), txn);
+				phome->insert(Marshal::OctetsStream()<< (arg->homedata.hid), Marshal::OctetsStream()<<(arg->homedata), txn);
+							
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "DBHomeLease, roleid=%d, what=%s\n", arg->roleid, e.what() );
+			res->retcode = ERR_EXCEPTION;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeLeaseArg *arg = (DBHomeLeaseArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

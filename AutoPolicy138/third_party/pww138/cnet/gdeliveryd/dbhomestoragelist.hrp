@@ -1,0 +1,61 @@
+
+#ifndef __GNET_DBHOMESTORAGELIST_HPP
+#define __GNET_DBHOMESTORAGELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomestorehouse"
+
+#include "dbhomestoragelistarg"
+#include "dbhomestoragelistres"
+
+#include "gamedbclient.hpp"
+#include "homemanager.h"
+
+namespace GNET
+{
+
+class DBHomeStorageList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomestoragelist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeStorageListArg *arg = (DBHomeStorageListArg *)argument;
+		// DBHomeStorageListRes *res = (DBHomeStorageListRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeStorageListArg *arg = (DBHomeStorageListArg *)argument;
+		DBHomeStorageListRes *res = (DBHomeStorageListRes *)result;
+        DEBUG_PRINT("dbhomestoragelist: received. res->storages.size()=%d,res->handle.size()=%d retcode=%d\n",
+                res->storages.size(),res->handle.size(), res->retcode);
+		if( !HomeManager::GetInstance()->CheckHomeLoadPage(HomeManager::HOME_LOAD_STORAGES,
+			arg->handle, res->handle, res->retcode) ) return;
+        if ( res->retcode==ERR_SUCCESS )
+        {   
+            HomeManager::GetInstance()->InsertStorages(
+                    res->storages,
+                    res->handle.size()==0
+                );
+        }
+        if ( res->handle.size()!=0 )
+        {   
+            HomeManager::GetInstance()->SendHomeLoadRequest(RPC_DBHOMESTORAGELIST, DBHomeStorageListArg(res->handle));
+        }
+	}
+
+	void OnTimeout()
+	{
+		HomeManager::GetInstance()->FailHomeLoad("dbhomestoragelist timeout");
+	}
+
+};
+
+};
+#endif

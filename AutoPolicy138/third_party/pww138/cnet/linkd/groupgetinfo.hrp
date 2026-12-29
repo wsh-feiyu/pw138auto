@@ -1,0 +1,59 @@
+
+#ifndef __GNET_GROUPGETINFO_HPP
+#define __GNET_GROUPGETINFO_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "groupgetinfoarg"
+#include "groupgetinfores"
+#include "deliveryclient.hpp"
+
+namespace GNET
+{
+
+class GroupGetInfo : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "groupgetinfo"
+#undef	RPC_BASECLASS
+
+	bool Delivery( Manager::Session::ID proxy_sid, const OctetsStream & osArg )
+	{
+		// TODO
+		GroupGetInfoArg arg;
+		osArg >> arg;
+
+		if (!LinkServer::ValidUser(proxy_sid, arg.userid)) return false;
+
+		if( DeliveryClient::GetInstance()->SendProtocol( *this ) )
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(GroupGetInfoRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess( Manager::Session::ID proxy_sid, const OctetsStream & osArg, const OctetsStream & osRes )
+	{
+		// TODO
+		// GroupGetInfoArg arg;
+		// osArg >> arg;
+		// GroupGetInfoRes res;
+		// osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

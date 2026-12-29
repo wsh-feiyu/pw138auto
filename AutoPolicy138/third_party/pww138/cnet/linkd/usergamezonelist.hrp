@@ -1,0 +1,60 @@
+
+#ifndef __GNET_USERGAMEZONELIST_HPP
+#define __GNET_USERGAMEZONELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "zone"
+#include "usergamezonelistarg"
+#include "usergamezonelistres"
+#include "deliveryclient.hpp"
+
+namespace GNET
+{
+
+class UserGameZoneList : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "usergamezonelist"
+#undef	RPC_BASECLASS
+
+	bool Delivery( Manager::Session::ID proxy_sid, const OctetsStream & osArg )
+	{
+		// TODO
+		UserGameZoneListArg arg;
+		osArg >> arg;
+
+		if (!LinkServer::ValidUser(proxy_sid, arg.userid)) return false;
+
+		if( DeliveryClient::GetInstance()->SendProtocol( *this ) )
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(UserGameZoneListRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess( Manager::Session::ID proxy_sid, const OctetsStream & osArg, const OctetsStream & osRes )
+	{
+		// TODO
+		// UserGameZoneListArg arg;
+		// osArg >> arg;
+		// UserGameZoneListRes res;
+		// osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

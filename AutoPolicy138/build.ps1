@@ -1,5 +1,5 @@
 param([string]$Toolchain = 'C:/msys64/mingw32/bin',
-      [string]$LuaDir = 'D:/Downloads/PWClient-152-main/PWClient152/Libraries/lua5.1')
+      [string]$LuaDir = (Join-Path $PSScriptRoot 'third_party/lua5.1'))
 $ErrorActionPreference = 'Stop'
 $oldPath = $env:Path
 try {

@@ -1,0 +1,74 @@
+
+#ifndef __GNET_GETUSERFACTION_HPP
+#define __GNET_GETUSERFACTION_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "userfactionarg"
+#include "userfactionres"
+#include "gfactionserver.hpp"
+#include "getplayerfactioninfo_re.hpp"
+#include "factiondb.h"
+
+namespace GNET
+{
+
+class GetUserFaction : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "getuserfaction"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		UserFactionArg* arg = (UserFactionArg*)argument;
+		UserFactionRes *res = (UserFactionRes *)result;
+		if(res->value.rid<=0 || res->retcode!=ERR_SUCCESS)
+			return;
+
+		DEBUG_PRINT("GetUserFaction: roleid=%d fid=%d\n", res->value.rid, res->value.fid);
+		GFactionServer* gfs = GFactionServer::GetInstance();
+		// 普通查询不返回等级，且旧查询结果可能晚于新的入帮操作返回。
+		if(arg->reason==REASON_LOGIN)
+		{
+			gfs->UpdatePlayer(res->value.rid, res->level, res->value);
+			if(res->value.fid)
+				Factiondb::GetInstance()->OnLogin(res->value.fid, res->value.rid, res->value.role, res->level);
+		}
+		else
+		{
+			Thread::Mutex::Scoped l(gfs->locker_player);
+			GFactionServer::PlayerMap::iterator it=gfs->playermap.find(arg->rid);
+			if (it==gfs->playermap.end() || it->second->faction_id!=res->value.fid ||
+				it->second->froleid!=res->value.role) return;
+			// 首次建帮前没有 userfaction 记录，邀请时需要创建者名称。
+			it->second->name=res->value.name;
+			it->second->cls=res->value.cls;
+		}
+
+		GetPlayerFactionInfo_Re re;
+		re.roleid = arg->rid;
+
+		GFactionServer::Player player;
+		if (!(gfs->GetPlayer(arg->rid,player)))
+			return;
+		re.faction_info = res->value;
+		re.faction_info.extend.clear();
+		re.localsid = player.localsid;
+		gfs->DispatchProtocol(player.linkid, re);
+	}
+
+	void OnTimeout()
+	{
+	}
+
+};
+
+};
+#endif

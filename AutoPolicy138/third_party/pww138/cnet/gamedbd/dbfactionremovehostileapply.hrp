@@ -1,0 +1,95 @@
+
+#ifndef __GNET_DBFACTIONREMOVEHOSTILEAPPLY_HPP
+#define __GNET_DBFACTIONREMOVEHOSTILEAPPLY_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbfactionremovehostileapplyarg"
+
+
+namespace GNET
+{
+
+class DBFactionRemoveHostileApply : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbfactionremovehostileapply"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBFactionRemoveHostileApplyArg *arg = (DBFactionRemoveHostileApplyArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+		
+		try
+		{
+			StorageEnv::Storage * prelation = StorageEnv::GetStorage("factionrelation");
+			StorageEnv::CommonTransaction txn;
+			try
+			{
+				Marshal::OctetsStream key1,key2;
+				key1 << arg->fid1;
+				key2 << arg->fid2;
+				
+				Marshal::OctetsStream value_relation1, value_relation2;
+				GFactionRelation relation1, relation2;
+				if(prelation->find(key1, value_relation1, txn))
+					value_relation1 >> relation1;
+				else
+					relation1.fid = arg->fid1;
+				if(prelation->find(key2, value_relation2, txn))
+					value_relation2 >> relation2;
+				else
+					relation2.fid = arg->fid2;
+				
+				if(!FactionFunc::Find(relation1.apply,HOSTILE_FROM_OTHER,arg->fid2)
+				 	&& !FactionFunc::Find(relation1.apply,HOSTILE_TO_OTHER,arg->fid2)
+					&& !FactionFunc::Find(relation2.apply,HOSTILE_FROM_OTHER,arg->fid1)
+					&& !FactionFunc::Find(relation2.apply,HOSTILE_TO_OTHER,arg->fid1))
+				{
+					res->retcode = ERR_OUTOFSYNC;
+					return;
+				}
+			
+				Log::formatlog("factionrelation","removehostileapply:fid1=%d:fid2=%d",arg->fid1,arg->fid2);
+				FactionFunc::Remove(relation1.apply,HOSTILE_FROM_OTHER,arg->fid2);
+				FactionFunc::Remove(relation1.apply,HOSTILE_TO_OTHER,arg->fid2);
+				FactionFunc::Remove(relation2.apply,HOSTILE_FROM_OTHER,arg->fid1);
+				FactionFunc::Remove(relation2.apply,HOSTILE_TO_OTHER,arg->fid1);
+				prelation->insert(key1, Marshal::OctetsStream()<<relation1, txn);
+				prelation->insert(key2, Marshal::OctetsStream()<<relation2, txn);
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "DBFactionRemoveHostileApply, fid1=%d, fid2=%d, what=%s\n", arg->fid1, arg->fid2, e.what());
+			res->retcode = ERR_EXCEPTION;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBFactionRemoveHostileApplyArg *arg = (DBFactionRemoveHostileApplyArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

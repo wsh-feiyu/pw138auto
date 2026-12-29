@@ -1,0 +1,30 @@
+
+#ifndef __GNET_FACTIONLISTONLINE_HPP
+#define __GNET_FACTIONLISTONLINE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "factiondb.h"
+#include "factionlistonline_re.hpp"
+
+namespace GNET
+{
+
+class FactionListOnline : public GNET::Protocol
+{
+	#include "factionlistonline"
+
+	void Process(Manager *manager, Manager::Session::ID sid)
+	{
+		FactionListOnline_Re re;
+		re.localsid = localsid;
+		Factiondb::GetInstance()->ListOnlineFaction(re.fid_list);
+		manager->Send( sid,re );
+	}
+};
+
+};
+
+#endif

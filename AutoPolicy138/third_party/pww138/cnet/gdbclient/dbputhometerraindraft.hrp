@@ -1,0 +1,42 @@
+
+#ifndef __GNET_DBPUTHOMETERRAINDRAFT_HPP
+#define __GNET_DBPUTHOMETERRAINDRAFT_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghometerraindraft"
+
+
+namespace GNET
+{
+
+class DBPutHomeTerrainDraft : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbputhometerraindraft"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// GHomeTerrainDraft *arg = (GHomeTerrainDraft *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// GHomeTerrainDraft *arg = (GHomeTerrainDraft *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

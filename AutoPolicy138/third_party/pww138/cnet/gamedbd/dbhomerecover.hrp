@@ -1,0 +1,138 @@
+
+#ifndef __GNET_DBHOMERECOVER_HPP
+#define __GNET_DBHOMERECOVER_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomedata"
+#include "ghomebase"
+#include "ghomestorehouse"
+#include "ghomestoragesyncdata"
+#include "dbhomerecoverarg"
+
+
+namespace GNET
+{
+
+class DBHomeRecover : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomerecover"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeRecoverArg *arg = (DBHomeRecoverArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+
+		Marshal::OctetsStream key, keysrc, value, valuestatus;
+
+		try
+		{
+			StorageEnv::Storage * pplayer = StorageEnv::GetStorage("homeplayer");
+			StorageEnv::Storage * phome = StorageEnv::GetStorage("homedata");
+			StorageEnv::Storage * pstorage = StorageEnv::GetStorage("homestorage");
+			StorageEnv::Storage * pstatus = StorageEnv::GetStorage("status");
+			StorageEnv::Storage * pinventory = StorageEnv::GetStorage("inventory");
+			StorageEnv::Storage * pstorehouse = StorageEnv::GetStorage("storehouse");
+			StorageEnv::Storage * pstorehouse2 = StorageEnv::GetStorage("storehouse2");
+			StorageEnv::CommonTransaction txn;
+			try{
+				key << arg->roleid;
+				keysrc << arg->oldroleid;
+
+                GHomeBase old;
+                if( pplayer->find( key, value, txn ) )
+                {
+                    value >> old;
+                    if( arg->owner.timestamp-old.timestamp <=0 )
+                    {
+                        Log::log(LOG_ERR,"DBHomeRecover fatal, timestamp mismatch. %d<%d", arg->owner.timestamp, old.timestamp);
+						throw DbException(DB_VERIFY_BAD);
+                    }
+				}
+				pplayer->insert(key,Marshal::OctetsStream()<<(arg->owner),txn);
+				if( arg->roleid != arg->oldroleid )
+				{
+					pstorage->insert(key,Marshal::OctetsStream()<<(arg->storage),txn);
+                	if( pplayer->find( keysrc, value, txn ) )
+	                {
+    	                value >> old;
+        	            if( arg->oldowner.timestamp-old.timestamp <=0 )
+            	        {
+                	        Log::log(LOG_ERR,"DBHomeRecover fatal, timestamp mismatch. %d<%d", arg->oldowner.timestamp, old.timestamp);
+							throw DbException(DB_VERIFY_BAD);
+	                    }
+					}
+					if( ! arg->islast )
+					{
+						pplayer->insert(keysrc,Marshal::OctetsStream()<<(arg->oldowner),txn);
+						pstorage->insert(keysrc,Marshal::OctetsStream()<<(arg->oldstorage),txn);
+					}
+					else
+					{
+						pplayer->del( keysrc, txn);
+						pstorage->del( keysrc, txn);
+					}
+				}
+
+				GRoleStatus status;
+				Marshal::OctetsStream(pstatus->find(key,txn)) >> status;
+				if(arg->syncdata.timestamp-status.timestamp<=0)
+				{
+					Log::log(LOG_ERR,"DBHomeSplit, timestamp mismatch. %d<%d",arg->syncdata.timestamp, status.timestamp);
+					throw DbException(DB_VERIFY_BAD);
+				}
+				status.timestamp = arg->syncdata.timestamp;
+				status.money = arg->syncdata.money;
+				status.storesize = arg->syncdata.storesize;
+				status.inventory_size = arg->syncdata.inv_size;
+				pstatus->insert(key, Marshal::OctetsStream()<<status, txn);
+				pinventory->insert(key, Marshal::OctetsStream()<<arg->syncdata.inventory, txn);
+
+				phome->insert(Marshal::OctetsStream()<< (arg->home.hid), Marshal::OctetsStream()<<(arg->home), txn);
+				if( arg->roleid != arg->oldroleid )
+				{
+				}
+
+				if(arg->syncdata.data_mask & PUTROLE_STOREHOUSE)
+				{
+					pstorehouse->insert(key, Marshal::OctetsStream() << arg->syncdata.storehouse, txn );
+					pstorehouse2->insert(key, Marshal::OctetsStream() << arg->syncdata.storehouse2, txn );
+				}
+							
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "DBHomeSplit, roleid=%d, what=%s\n", arg->roleid, e.what() );
+			res->retcode = ERR_EXCEPTION;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeRecoverArg *arg = (DBHomeRecoverArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

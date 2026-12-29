@@ -1,0 +1,104 @@
+#ifndef __GNET_DBHOMEEXPIRE_HPP
+#define __GNET_DBHOMEEXPIRE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomestorehouse"
+#include "ghomebase"
+#include "dbhomeexpirearg"
+
+
+namespace GNET
+{
+
+class DBHomeExpire : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomeexpire"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeExpireArg *arg = (DBHomeExpireArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+
+		Marshal::OctetsStream key, value, valuestatus;
+
+		try
+		{
+			StorageEnv::Storage * pplayer = StorageEnv::GetStorage("homeplayer");
+			StorageEnv::Storage * pstorage = StorageEnv::GetStorage("homestorage");
+			StorageEnv::Storage * phome = StorageEnv::GetStorage("homedata");
+			StorageEnv::Storage * pmessage = StorageEnv::GetStorage("homemessage");
+			StorageEnv::Storage * pterrain = StorageEnv::GetStorage("hometerrain");
+			StorageEnv::Storage * pdraft = StorageEnv::GetStorage("homedraft");
+			StorageEnv::Storage * ptreasure = StorageEnv::GetStorage("hometreasure");
+			StorageEnv::CommonTransaction txn;
+			try{
+				key << arg->roleid;
+
+                GHomeBase old;
+                if( pplayer->find( key, value, txn ) )
+                {
+                    value >> old;
+                    if( arg->homeowner.timestamp-old.timestamp <=0 )
+                    {
+                        Log::log(LOG_ERR,"DBHomeExpire, fatal, timestamp mismatch. %d<%d", arg->homeowner.timestamp, old.timestamp);
+						throw DbException(DB_VERIFY_BAD);
+                    }
+				}
+				if( arg->homeowner.homes.size() )
+				{
+					pplayer->insert(Marshal::OctetsStream()<<(arg->roleid),Marshal::OctetsStream()<<(arg->homeowner),txn);
+					pstorage->insert(Marshal::OctetsStream()<< (arg->roleid), Marshal::OctetsStream()<<(arg->storage), txn);
+				}
+				else
+				{
+					pplayer->del(Marshal::OctetsStream()<<(arg->roleid), txn);
+					pstorage->del(Marshal::OctetsStream()<<(arg->roleid), txn);
+				}
+
+				phome->del(Marshal::OctetsStream()<< (arg->hid), txn);
+				pmessage->del(Marshal::OctetsStream()<< (arg->hid), txn);
+				for(std::vector<int>::const_iterator it = arg->tids.begin(), ie = arg->tids.end(); it != ie; ++it)
+				{
+					pterrain->del(Marshal::OctetsStream()<< (*it), txn);
+					ptreasure->del(Marshal::OctetsStream()<< (*it), txn);
+					pdraft->del(Marshal::OctetsStream()<< (*it), txn);
+				}
+							
+				res->retcode = ERR_SUCCESS;
+			}
+			catch ( DbException e ) { throw; }
+			catch ( ... )
+			{
+				DbException e( DB_OLD_VERSION );
+				txn.abort( e );
+				throw e;
+			}
+		}
+		catch ( DbException e )
+		{
+			Log::log( LOG_ERR, "DBHomeExpire, roleid=%d, what=%s\n", arg->roleid, e.what() );
+			res->retcode = ERR_EXCEPTION;
+		}
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeExpireArg *arg = (DBHomeExpireArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

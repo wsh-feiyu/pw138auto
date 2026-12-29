@@ -1,0 +1,57 @@
+
+#ifndef __GNET_MSGRETRIEVEOFFLINE_HPP
+#define __GNET_MSGRETRIEVEOFFLINE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "msg"
+#include "msgretrieveofflinearg"
+#include "msgretrieveofflineres"
+#include "qqdbclient.hpp"
+
+namespace GNET
+{
+
+class MsgRetrieveOffline : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "msgretrieveoffline"
+#undef	RPC_BASECLASS
+
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream &osArg)
+	{
+		// TODO
+		MsgRetrieveOfflineArg arg;
+		osArg >> arg;
+		if(GNET::QQDBClient::DispatchProtocol( arg.userid, *this ))
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(MsgRetrieveOfflineRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess( Manager::Session::ID proxy_sid, const OctetsStream & osArg, const OctetsStream & osRes )
+	{
+		// TODO
+		// MsgRetrieveOfflineArg arg;
+		// osArg >> arg;
+		// MsgRetrieveOfflineRes res;
+		// osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,59 @@
+
+#ifndef __GNET_GROUPADD_HPP
+#define __GNET_GROUPADD_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "groupaddarg"
+#include "groupaddres"
+#include "deliveryclient.hpp"
+
+namespace GNET
+{
+
+class GroupAdd : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "groupadd"
+#undef	RPC_BASECLASS
+
+	bool Delivery( Manager::Session::ID proxy_sid, const OctetsStream & osArg )
+	{
+		// TODO
+		GroupAddArg arg;
+		osArg >> arg;
+
+		if (!LinkServer::ValidUser(proxy_sid, ROLEID2USERID(arg.roleid))) return false;
+
+		if( DeliveryClient::GetInstance()->SendProtocol( *this ) )
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(GroupAddRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess( Manager::Session::ID proxy_sid, const OctetsStream & osArg, const OctetsStream & osRes )
+	{
+		// TODO
+		// GroupAddArg arg;
+		// osArg >> arg;
+		// GroupAddRes res;
+		// osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

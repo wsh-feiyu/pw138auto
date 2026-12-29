@@ -1,0 +1,45 @@
+
+#ifndef __GNET_DBFACTIONREMOVEHOSTILEAPPLY_HPP
+#define __GNET_DBFACTIONREMOVEHOSTILEAPPLY_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbfactionremovehostileapplyarg"
+
+
+namespace GNET
+{
+
+class DBFactionRemoveHostileApply : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbfactionremovehostileapply"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBFactionRemoveHostileApplyArg *arg = (DBFactionRemoveHostileApplyArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBFactionRemoveHostileApplyArg *arg = (DBFactionRemoveHostileApplyArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+		if(res->retcode == ERR_SUCCESS)
+			Factiondb::GetInstance()->OnRemoveHostileApply(arg->fid1,arg->fid2);
+	}
+
+	void OnTimeout()
+	{
+		DBFactionRemoveHostileApplyArg *arg = (DBFactionRemoveHostileApplyArg *)argument;
+		Factiondb::GetInstance()->UnLockRpc(arg->fid1);
+		Factiondb::GetInstance()->UnLockRpc(arg->fid2);
+	}
+
+};
+
+};
+#endif

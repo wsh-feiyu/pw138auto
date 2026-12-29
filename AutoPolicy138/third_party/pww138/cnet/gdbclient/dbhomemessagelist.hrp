@@ -1,0 +1,44 @@
+
+#ifndef __GNET_DBHOMEMESSAGELIST_HPP
+#define __GNET_DBHOMEMESSAGELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomemessageentry"
+#include "ghomemessage"
+#include "dbhomemessagelistarg"
+#include "dbhomemessagelistres"
+
+namespace GNET
+{
+
+class DBHomeMessageList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomemessagelist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeMessageListArg *arg = (DBHomeMessageListArg *)argument;
+		// DBHomeMessageListRes *res = (DBHomeMessageListRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeMessageListArg *arg = (DBHomeMessageListArg *)argument;
+		// DBHomeMessageListRes *res = (DBHomeMessageListRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

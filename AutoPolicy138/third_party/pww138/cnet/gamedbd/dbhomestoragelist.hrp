@@ -1,0 +1,126 @@
+
+#ifndef __GNET_DBHOMESTORAGELIST_HPP
+#define __GNET_DBHOMESTORAGELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "groleinventory"
+#include "ghomestorehouse"
+
+#include "dbhomestoragelistarg"
+#include "dbhomestoragelistres"
+
+namespace GNET
+{
+
+class ListHomeStorageQuery : public StorageEnv::IQuery
+{
+    std::vector<GHomeStorehouse>* plist;
+    GHomeStorehouse storehouse;
+    int total;
+    int size;
+	Octets last;
+public:
+    ListHomeStorageQuery(std::vector<GHomeStorehouse>* p) : plist(p), total(0), size(0)
+    {
+    }
+
+    bool Update( StorageEnv::Transaction& txn, Octets& key, Octets& value)
+    {
+        try
+        {
+            if( total>128  || size >= 98304  )
+			{
+				last = key;
+                return false;
+			}
+
+            Marshal::OctetsStream stream(value), keystream(key);
+            int id;
+            stream >> storehouse;
+            keystream >> id;
+            if( !stream.eos() || !keystream.eos() || id != storehouse.roleid ) throw Marshal::Exception();
+            plist->push_back(storehouse);
+            total++;
+			size += 16;
+			for(std::vector<GRoleInventory>::const_iterator it = storehouse.items.begin(),
+				ie = storehouse.items.end(); it != ie; ++it)
+			{
+				size += it->data.size() + 40;
+			}
+        } catch ( Marshal::Exception & ) {
+            Log::log( LOG_ERR, "ListHomePlayerQuery, error unmarshal.");
+            throw DbException(DB_OLD_VERSION);
+        }
+        return true;
+    }
+	const Octets& GetHandle() { return last; }
+};
+
+class DBHomeStorageList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomestoragelist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeStorageListArg *arg = (DBHomeStorageListArg *)argument;
+		DBHomeStorageListRes *res = (DBHomeStorageListRes *)result;
+		res->retcode = ERR_VERIFYFAILED;
+		res->storages.clear();
+		res->handle.clear();
+
+        Marshal::OctetsStream key, value;
+        ListHomeStorageQuery q(&(res->storages));
+        try
+        {
+            StorageEnv::Storage * pstorage = StorageEnv::GetStorage("homestorage");
+            if( !pstorage ) throw DbException(DB_OLD_VERSION);
+            StorageEnv::AtomTransaction txn;
+            try{
+                StorageEnv::Storage::Cursor cursor = pstorage->cursor( txn );
+                Octets begin = arg->handle;
+                cursor.walk(begin, q );
+				res->handle = q.GetHandle();
+                LOG_TRACE("DBHomeStorageList, size=%d, handle=%d\n", res->storages.size(), res->handle.size());
+                res->retcode = ERR_SUCCESS;
+            }
+            catch ( DbException e ) { throw; }
+            catch ( ... )
+            {
+                DbException e( DB_OLD_VERSION );
+                txn.abort( e );
+                throw e;
+            }
+        }
+        catch ( DbException e )
+        {
+            Log::log( LOG_ERR, "DBHomeStorageList, what=%s.\n", e.what() );
+            if(e.get_errno()==DB_LOCK_DEADLOCK)
+                res->retcode = ERR_AGAIN;
+            else
+                res->retcode = ERR_AS_BID_NOTFOUND;
+        }
+		catch( ... ) { res->retcode = ERR_VERIFYFAILED; }
+		if( res->retcode != ERR_SUCCESS ) { res->storages.clear(); res->handle.clear(); }
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeStorageListArg *arg = (DBHomeStorageListArg *)argument;
+		// DBHomeStorageListRes *res = (DBHomeStorageListRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

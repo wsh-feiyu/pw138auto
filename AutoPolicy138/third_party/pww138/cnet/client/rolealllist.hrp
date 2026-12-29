@@ -1,0 +1,75 @@
+
+#ifndef __GNET_ROLEALLLIST_HPP
+#define __GNET_ROLEALLLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "role"
+
+#include "rolealllistarg"
+#include "rolealllistres"
+
+#include "linkclient.hpp"
+#include "friendalllist.hrp"
+
+#include "conv_charset.h"
+#include <iconv.h>
+#include <errno.h>
+namespace GNET
+{
+
+class RoleAllList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "rolealllist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// RoleAllListArg *arg = (RoleAllListArg *)argument;
+		// RoleAllListRes *res = (RoleAllListRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		RoleAllListArg *arg = (RoleAllListArg *)argument;
+		RoleAllListRes *res = (RoleAllListRes *)result;
+		printf("*** client:: receive rolealllist, retcode=%d, handle=%d\n",res->retcode,res->handle);
+		if (res->retcode == ERR_SUCCESS)
+		{
+			if (res->handle != _HANDLE_END)
+			{
+				RoleAllList* rpc=(RoleAllList*) Rpc::Call(RPC_ROLEALLLIST,RoleAllListArg(arg->userid,res->handle));
+				LinkClient::GetInstance()->SendProtocol(rpc);
+			}
+			else
+			{
+				//send friendall list RPC to linkd
+				FriendAllList* rpc=(FriendAllList*) Rpc::Call(RPC_FRIENDALLLIST,FriendAllListArg(arg->userid,_HANDLE_BEGIN));
+				LinkClient::GetInstance()->SendProtocol(rpc);
+			}
+		}
+#ifdef _TESTCODE
+		//display role list
+		DEBUG_PRINT("My role list: rolesize=%d\n",res->roles.size());
+		for (size_t i=0;i<res->roles.size();i++)
+		{
+			Role& role=res->roles[i];
+			Octets rolename_gbk;
+			conv_charset("UCS2","GBK",role.rolename,rolename_gbk);
+			DEBUG_PRINT("\troleid=%d zoneid=%d rolename=%.*s\n",role.roleid,role.zoneid,rolename_gbk.size(),(char*)rolename_gbk.begin());
+		}
+#endif
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

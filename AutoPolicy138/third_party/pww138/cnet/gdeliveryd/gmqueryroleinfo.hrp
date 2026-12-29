@@ -1,0 +1,51 @@
+
+#ifndef __GNET_GMQUERYROLEINFO_HPP
+#define __GNET_GMQUERYROLEINFO_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "roleid"
+#include "gmqueryroleinfores"
+#include "gdeliveryserver.hpp"
+#include "mapuser.h"
+namespace GNET
+{
+
+class GMQueryRoleInfo : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "gmqueryroleinfo"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		RoleId *arg = (RoleId *)argument;
+		GMQueryRoleInfoRes *res = (GMQueryRoleInfoRes *)result;
+		//DEBUG_PRINT("gdelivery::gmqueryroleinfo: roleid=%d\n",arg->id);
+
+		unsigned int _sid, _localsid;
+		int _status;
+		if( UserContainer::GetInstance().FindUserBrief( arg->id, _sid, _localsid, _status ) )
+			res->status = _status;
+		else
+			res->status = _STATUS_OFFLINE;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// RoleId *arg = (RoleId *)argument;
+		// GMQueryRoleInfoRes *res = (GMQueryRoleInfoRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

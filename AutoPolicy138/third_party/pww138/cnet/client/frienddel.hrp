@@ -1,0 +1,48 @@
+
+#ifndef __GNET_FRIENDDEL_HPP
+#define __GNET_FRIENDDEL_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "frienddelarg"
+#include "frienddelres"
+
+namespace GNET
+{
+
+class FriendDel : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "frienddel"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// FriendDelArg *arg = (FriendDelArg *)argument;
+		// FriendDelRes *res = (FriendDelRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+#ifdef _TESTCODE //by liping
+		FriendDelArg *arg = (FriendDelArg *)argument;
+		FriendDelRes *res = (FriendDelRes *)result;
+		if (res->retcode == ERR_SUCCESS)
+		{
+			DEBUG_PRINT("client: Del friend %d successfully.\n  ",ROLEID2USERID(arg->frdroleid));
+		}
+#endif
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

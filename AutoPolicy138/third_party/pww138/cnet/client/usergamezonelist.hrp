@@ -1,0 +1,42 @@
+
+#ifndef __GNET_USERGAMEZONELIST_HPP
+#define __GNET_USERGAMEZONELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "zone"
+#include "usergamezonelistarg"
+#include "usergamezonelistres"
+
+namespace GNET
+{
+
+class UserGameZoneList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "usergamezonelist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// UserGameZoneListArg *arg = (UserGameZoneListArg *)argument;
+		// UserGameZoneListRes *res = (UserGameZoneListRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// UserGameZoneListArg *arg = (UserGameZoneListArg *)argument;
+		// UserGameZoneListRes *res = (UserGameZoneListRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

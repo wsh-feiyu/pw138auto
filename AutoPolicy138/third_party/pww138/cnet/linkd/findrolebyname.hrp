@@ -1,0 +1,56 @@
+
+#ifndef __GNET_FINDROLEBYNAME_HPP
+#define __GNET_FINDROLEBYNAME_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "findrolebynamearg"
+#include "findrolebynameres"
+#include "deliveryclient.hpp"
+
+namespace GNET
+{
+
+class FindRoleByName : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "findrolebyname"
+#undef	RPC_BASECLASS
+
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream& osArg)
+	{
+		// TODO
+		// FindRoleByNameArg arg;
+		// osArg >> arg;
+		if( DeliveryClient::GetInstance()->SendProtocol( *this ) )
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(FindRoleByNameRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess(Manager::Session::ID proxy_sid,const OctetsStream& osArg, const OctetsStream& osRes)
+	{
+		// TODO
+		// FindRoleByNameArg arg;
+		// osArg >> arg;
+		// FindRoleByNameRes res;
+		// osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

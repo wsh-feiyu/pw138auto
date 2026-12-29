@@ -1,0 +1,140 @@
+
+#ifndef __GNET_DBSELLPOINT_HPP
+#define __GNET_DBSELLPOINT_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "sellpointarg"
+#include "sellpointres"
+#include "gamedbclient.hpp"
+#include "cardmarket.h"
+#include "mapuser.h"
+#include "dbsyncsellinfo.hrp"
+#include "sellpoint_re.hpp"
+
+#include "worldchat.hpp"
+#include "maplinkserver.h"
+#include "putmessage.hrp"
+#include "conv_charset.h"
+namespace GNET
+{
+
+class DBSellPoint : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "dbsellpoint"
+#undef	RPC_BASECLASS
+	void BroadCast( int seller,int sellid,int point,int price )
+	{
+		Octets srcname(sellsys,12);
+		//Octets tmp,seller_name;
+		Octets msg_gbk,msg_ucs2;
+		/*
+		if ( !UserContainer::GetInstance().FindRoleName(seller,tmp) ) return;
+		CharsetConverter::conv_charset_u2g(tmp,seller_name);
+		*/
+		char context[256];
+		memset( context,0,256 );
+		snprintf(context,255,"某玩家以%d完美金币的价格挂售了编号为%d的2250点游戏点，请到拍卖行交易！\n",
+				price,sellid);
+		msg_gbk.replace( context,strlen(context) );
+		CharsetConverter::conv_charset_g2u(msg_gbk,msg_ucs2);
+
+		WorldChat wc(GP_CHAT_WORLD,0,srcname,msg_ucs2,Octets());
+		LinkServer::GetInstance().BroadcastProtocol( wc );
+	}
+	void Send2Client( const SellPointArg& arg,const SellPointRes& res )
+	{
+		Thread::RWLock::RDScoped l(UserContainer::GetInstance().GetLocker());
+		UserInfo * pinfo = UserContainer::GetInstance().FindUser( UserContainer::Roleid2Userid(arg.roleid) );
+		if ( NULL !=pinfo && pinfo->status==_STATUS_ONGAME )
+		{
+			SellPoint_Re sp_re(res.retcode);
+			sp_re.localsid=pinfo->localsid;
+			if ( res.retcode==ERR_SUCCESS )
+			{
+				sp_re.info.sellid=res.sellid;
+				sp_re.info.roleid=arg.roleid;
+				sp_re.info.point =arg.point;
+				sp_re.info.price =arg.price;
+				sp_re.info.ctime =res.ctime;
+				sp_re.info.etime =res.etime;
+				sp_re.info.status=_PST_NOTSELL;
+			}
+			GDeliveryServer::GetInstance()->Send(pinfo->sid,sp_re);
+		}
+	}
+	const char* IP(int userid)
+	{
+		return UserContainer::GetInstance().GetUserIP(userid).c_str();
+	}
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream& osArg)
+	{
+		// TODO
+
+		SellPointArg arg;
+		osArg >> arg;
+		Log::formatlog("sellpoint","dbsellpoint. received. roleid=%d,point=%d,price=%d,time=%d,money=%d,IP:%s\n",
+				arg.roleid,arg.point,arg.price,arg.timestamp,arg.money,IP(UserContainer::Roleid2Userid(arg.roleid)) );
+		int retcode=CardMarket::GetInstance().CreatePolicy( arg.roleid,arg.point,arg.price );
+		if ( retcode )
+		{
+			SetResult(SellPointRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			Send2Client( arg,SellPointRes(retcode) );
+			Log::log(LOG_ERR,"dbsellpoint. received but err. retcode=%d,roleid=%d,point=%d,price=%d,time=%d,money=%d,IP:%s\n", retcode,arg.roleid,arg.point,arg.price,arg.timestamp,arg.money,IP(UserContainer::Roleid2Userid(arg.roleid)) );
+			return false;
+		}
+		//below is default handler
+		if( GameDBClient::GetInstance()->SendProtocol( *this ) )
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(SellPointRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			Send2Client( arg,SellPointRes(ERR_COMMUNICATION) );
+			Log::log(LOG_ERR,"dbsellpoint. received but err. retcode=%d,roleid=%d,point=%d,price=%d,time=%d,money=%d,IP:%s\n", ERR_COMMUNICATION,arg.roleid,arg.point,arg.price,arg.timestamp,arg.money,IP(UserContainer::Roleid2Userid(arg.roleid)) );
+			return false;
+		}
+	}
+
+	void PostProcess(Manager::Session::ID proxy_sid,const OctetsStream& osArg, const OctetsStream& osRes)
+	{
+		// TODO
+		SellPointArg arg;
+		osArg >> arg;
+		SellPointRes res;
+		osRes >> res;
+		Log::formatlog("sellpoint","dbsellpoint. retcode=%d. roleid=%d,point=%d,price=%d,sellid=%d,ctime=%d,etime=%d,status=%d,money=%d,IP:%s\n", res.retcode,arg.roleid,arg.point,arg.price,res.sellid,res.ctime,res.etime,res.status,res.money,
+				IP(UserContainer::Roleid2Userid(arg.roleid)) );
+		if ( res.retcode==ERR_SUCCESS )
+		{
+			CardMarket::GetInstance().AddSell(
+				SellPointInfo(res.sellid,arg.roleid,arg.point,arg.price,res.ctime,res.etime,res.status)
+			);
+			Send2Client( arg,res );
+			BroadCast( arg.roleid,res.sellid,arg.point,arg.price );
+		}
+		else
+			Send2Client( arg,SellPointRes(res.retcode) );
+	}
+
+	void OnTimeout( const OctetsStream &osArg )
+	{
+		SellPointArg arg;
+		osArg >> arg;
+		Log::log(LOG_ERR,"dbsellpoint. timeout. try sync. roleid=%d,point=%d,price=%d.time=%d,money=%d,IP:%s\n",arg.roleid,arg.point,arg.price,arg.timestamp,arg.money,IP(UserContainer::Roleid2Userid(arg.roleid)));
+		//send DBSyncSellInfo to synchronize arg.roleid's sellinfo with gamedbd
+		GameDBClient::GetInstance()->SendProtocol(
+				Rpc::Call( RPC_DBSYNCSELLINFO,RoleId(arg.roleid) )
+			);
+		Send2Client( arg,SellPointRes(ERR_TIMEOUT) );
+	}
+
+};
+
+};
+#endif

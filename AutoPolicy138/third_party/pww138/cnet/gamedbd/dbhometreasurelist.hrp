@@ -1,0 +1,120 @@
+
+#ifndef __GNET_DBHOMETREASURELIST_HPP
+#define __GNET_DBHOMETREASURELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomeproduct"
+#include "ghometreasure"
+#include "dbhometreasurelistarg"
+#include "dbhometreasurelistres"
+
+namespace GNET
+{
+
+class ListHomeTreasureQuery : public StorageEnv::IQuery
+{
+    std::vector<GHomeTreasure>* plist;
+    GHomeTreasure hometreasure;
+    int total;
+    int size;
+	Octets last;
+public:
+    ListHomeTreasureQuery(std::vector<GHomeTreasure>* p) : plist(p), total(0), size(0)
+    {
+    }
+
+    bool Update( StorageEnv::Transaction& txn, Octets& key, Octets& value)
+    {
+        try
+        {
+            if( total>96 /* || size xxx */ )
+			{
+				last = key;
+                return false;
+			}
+
+            Marshal::OctetsStream stream(value), keystream(key);
+            int id;
+            stream >> hometreasure;
+            keystream >> id;
+            if( !stream.eos() || !keystream.eos() || id != hometreasure.tid ) throw Marshal::Exception();
+            plist->push_back(hometreasure);
+            total++;
+            //size += 85 + detail.item.data.size();
+        } catch ( Marshal::Exception & ) {
+            Log::log( LOG_ERR, "ListHomeTreasureQuery, error unmarshal.");
+            throw DbException(DB_OLD_VERSION);
+        }
+        return true;
+    }
+	const Octets& GetHandle() { return last; }
+};
+
+class DBHomeTreasureList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhometreasurelist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeTreasureListArg *arg = (DBHomeTreasureListArg *)argument;
+		DBHomeTreasureListRes *res = (DBHomeTreasureListRes *)result;
+		res->retcode = ERR_VERIFYFAILED;
+		res->treasures.clear();
+		res->handle.clear();
+
+        Marshal::OctetsStream key, value;
+        ListHomeTreasureQuery q(&(res->treasures));
+        try
+        {
+            StorageEnv::Storage * ptreasure = StorageEnv::GetStorage("hometreasure");
+            if( !ptreasure ) throw DbException(DB_OLD_VERSION);
+            StorageEnv::AtomTransaction txn;
+            try{
+                StorageEnv::Storage::Cursor cursor = ptreasure->cursor( txn );
+                Octets begin = arg->handle;
+                cursor.walk(begin, q );
+				res->handle = q.GetHandle();
+                LOG_TRACE("DBHomeTreasureList, size=%d, handle=%d\n", res->treasures.size(), res->handle.size());
+                res->retcode = ERR_SUCCESS;
+            }
+            catch ( DbException e ) { throw; }
+            catch ( ... )
+            {   
+                DbException e( DB_OLD_VERSION );
+                txn.abort( e );
+                throw e;
+            }
+        }
+        catch ( DbException e )
+        {   
+            Log::log( LOG_ERR, "DBHomeTreasureList, what=%s.\n", e.what() );
+            if(e.get_errno()==DB_LOCK_DEADLOCK)
+                res->retcode = ERR_AGAIN;
+            else
+                res->retcode = ERR_AS_BID_NOTFOUND;
+        }
+		catch( ... ) { res->retcode = ERR_VERIFYFAILED; }
+		if( res->retcode != ERR_SUCCESS ) { res->treasures.clear(); res->handle.clear(); }
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeTreasureListArg *arg = (DBHomeTreasureListArg *)argument;
+		// DBHomeTreasureListRes *res = (DBHomeTreasureListRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,77 @@
+
+#ifndef __GNET_DBHOMESPLIT_HPP
+#define __GNET_DBHOMESPLIT_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbhomesplitarg"
+#include "ghomestorageendsync.hpp"
+#include "dbgethome.hrp"
+
+
+namespace GNET
+{
+
+class DBHomeSplit : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomesplit"
+#undef	RPC_BASECLASS
+
+	int save_gsid;
+	int save_cmoney;
+	unsigned int save_money; // oldmoney
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeSplitArg *arg = (DBHomeSplitArg *)argument;
+		// RpcRetcode *res = (RpcRetcode *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		/*
+		DBHomeSplitArg *arg = (DBHomeSplitArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+        DEBUG_PRINT("dbhomesplit. rpc return. retcode=%d,roleid=%d,hid=%d\n",
+                res->retcode, arg->roleid, arg->oldhid);
+        if ( res->retcode!=ERR_SUCCESS ) arg->syncdata.money = save_money;
+        arg->syncdata.inventory.clear();
+		GProviderServer::GetInstance()->DispatchProtocol( save_gsid,
+                GHomeStorageEndSync(0,res->retcode,arg->roleid,arg->syncdata));
+        HomeManager::GetInstance()->DBHomeSplitRet(arg->roleid, arg->oldhid, arg->newhomes,
+			save_cmoney, res->retcode==ERR_SUCCESS);
+		*/
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+		/*
+		DBHomeSplitArg *arg = (DBHomeSplitArg *)argument;
+        Log::log(LOG_ERR,"dbhomesplit timeout. roleid=%d,hid=%d\n",
+                arg->roleid,arg->oldhid);
+        DBHomeID arg2;
+        //arg2.players.push_back(arg->homeowner.roleid);
+		for(std::vector<GHomeData>::const_iterator it = arg->newhomes.begin(), ie = arg->newhomes.end(); it != ie; ++it)
+	        arg2.homes.push_back(it->hid);
+        DBGetHome* rpc=(DBGetHome*) Rpc::Call( RPC_DBGETHOME, arg2);
+        rpc->reason = HomeManager::HOME_GET_SPLIT;
+
+		Marshal::OctetsStream os;
+		os << arg->oldhid;
+		os << save_money;
+		rpc->xid.swap(os);
+        rpc->lockedplayers.push_back(arg->roleid);
+        GameDBClient::GetInstance()->SendProtocol( rpc );
+		*/
+	}
+
+
+};
+
+};
+#endif

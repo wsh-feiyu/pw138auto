@@ -1,0 +1,42 @@
+
+#ifndef __GNET_ZONEALLLIST_HPP
+#define __GNET_ZONEALLLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "zonealllistarg"
+#include "zonealllistres"
+
+namespace GNET
+{
+
+class ZoneAllList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "zonealllist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// ZoneAllListArg *arg = (ZoneAllListArg *)argument;
+		// ZoneAllListRes *res = (ZoneAllListRes *)result;;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// ZoneAllListArg *arg = (ZoneAllListArg *)argument;
+		// ZoneAllListRes *res = (ZoneAllListRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

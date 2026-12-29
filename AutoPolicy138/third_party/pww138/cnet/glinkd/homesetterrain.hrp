@@ -1,0 +1,64 @@
+
+#ifndef __GNET_HOMESETTERRAIN_HPP
+#define __GNET_HOMESETTERRAIN_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "ghomeitem"
+#include "ghometerrain"
+#include "homesetterrainarg"
+
+#include "gdeliveryclient.hpp"
+
+namespace GNET
+{
+
+class HomeSetTerrain : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "homesetterrain"
+#undef	RPC_BASECLASS
+
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream& osArg)
+	{
+		// TODO
+		HomeSetTerrainArg arg;
+		osArg >> arg;
+		if ( !GLinkServer::ValidRole(proxy_sid,arg.roleid) ) 
+		{
+			SetResult(RpcRetcode(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+		if( GDeliveryClient::GetInstance()->SendProtocol( *this ) )
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(RpcRetcode(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess(Manager::Session::ID proxy_sid,const OctetsStream& osArg, const OctetsStream& osRes)
+	{
+		// TODO
+		// HomeSetTerrainArg arg;
+		// osArg >> arg;
+		// RpcRetcode res;
+		// osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

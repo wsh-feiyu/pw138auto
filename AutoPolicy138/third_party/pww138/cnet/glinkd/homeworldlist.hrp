@@ -1,0 +1,57 @@
+
+#ifndef __GNET_HOMEWORLDLIST_HPP
+#define __GNET_HOMEWORLDLIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "intdata"
+#include "ghomeworldbriefinfo"
+#include "homeworldlistres"
+#include "gdeliveryclient.hpp"
+
+namespace GNET
+{
+
+class HomeWorldList : public ProxyRpc
+{
+#define	RPC_BASECLASS	ProxyRpc
+	#include "homeworldlist"
+#undef	RPC_BASECLASS
+
+	bool Delivery(Manager::Session::ID proxy_sid, const OctetsStream& osArg)
+	{
+		// TODO
+		// IntData arg;
+		// osArg >> arg;
+		if( GDeliveryClient::GetInstance()->SendProtocol( *this ) )
+		{
+			return true;
+		}
+		else
+		{
+			SetResult(HomeWorldListRes(ERR_DELIVER_SEND));
+			SendToSponsor();
+			return false;
+		}
+	}
+
+	void PostProcess(Manager::Session::ID proxy_sid,const OctetsStream& osArg, const OctetsStream& osRes)
+	{
+		// TODO
+		// IntData arg;
+		// osArg >> arg;
+		// HomeWorldListRes res;
+		// osRes >> res;
+		// SetResult( &res ); // if you modified res, do not forget to call this. 
+	}
+
+	void OnTimeout( )
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

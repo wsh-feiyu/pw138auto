@@ -1,0 +1,113 @@
+
+#ifndef __GNET_USERLOGIN2_HPP
+#define __GNET_USERLOGIN2_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "userlogin2arg"
+#include "userlogin2res"
+
+#include "glinkserver.hpp"
+#include "onlineannounce.hpp"
+#include "statusannounce.hpp"
+namespace GNET
+{
+
+class UserLogin2 : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "userlogin2"
+#undef	RPC_BASECLASS
+
+	Manager::Session::ID link_save_sid;
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// UserLogin2Arg *arg = (UserLoginArg *)argument;
+		// UserLogin2Res *res = (UserLogin2Res *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		UserLogin2Arg *arg = (UserLogin2Arg *)argument;
+		UserLogin2Res *res = (UserLogin2Res *)result;
+		GLinkServer *lsm = GLinkServer::GetInstance();
+		if (!lsm->ValidUser(link_save_sid,arg->userid)) return;
+
+		switch(res->retcode)
+		{
+		case ERR_COMMUNICATION:
+			lsm->SessionError(link_save_sid, res->retcode, "Server network error.");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Server network error. \n",arg->userid);
+			return;
+		case ERR_MULTILOGIN:
+			lsm->SessionError(link_save_sid, res->retcode, "Multi-login detected.");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Multi-login deteced. \n",arg->userid);
+			return;
+		case ERR_ACCOUNTFORBID:
+			lsm->SessionError(link_save_sid, res->retcode, "The account is forbidden to login by GameMaster.");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Account is forbidden login by GameMastere.\n",arg->userid);
+			return;
+		case ERR_ACCOUNTLOCKED:
+			lsm->SessionError(link_save_sid, res->retcode, "Server is busy. The account is in locked state.");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Account is in locked state. \n",arg->userid);
+			return;
+		case ERR_DELIVER_SEND:
+			lsm->SessionError(link_save_sid, res->retcode, "Server Network error.");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Server Network error. \n",arg->userid);
+			return;
+		case ERR_DELIVER_TIMEOUT:
+			lsm->SessionError(link_save_sid, res->retcode, "Server Timeout.");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Server Timeout. \n",arg->userid);
+			return;
+		case ERR_ACCOUNTEMPTY:
+			lsm->SessionError(link_save_sid, res->retcode, "Account empty.");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Account empty. \n",arg->userid);
+			return;
+		case ERR_SRVMAINTAIN:
+			lsm->SessionError(link_save_sid, res->retcode, "server is maintaining.");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Server is  maintaining. \n",arg->userid);
+			return;	
+		case ERR_SERVEROVERLOAD:
+			lsm->SessionError(link_save_sid, res->retcode, "server is overloaded. Max player number received. ");
+			DEBUG_PRINT ("glinkd:: user %d login failed! Server is  overloaded. \n",arg->userid);
+			return;	
+
+		default:
+			if (res->retcode != ERR_SUCCESS)
+			{
+				lsm->SessionError(link_save_sid, res->retcode, "Unknown error.");
+				DEBUG_PRINT ("linkd:: user %d login failed! Unknown error. \n",arg->userid);
+				return;
+			}		
+		}
+		
+		lsm->halfloginset.erase(link_save_sid);
+		if ( !lsm->IsListening() && 
+				lsm->UnderHalfloginLimit( lsm->halfloginset.size() ) && 
+				lsm->UnderUserLimit(lsm->roleinfomap.size()) )
+		{
+			DEBUG_PRINT("glinkd::userlogin2: half login user is under limit. PassiveIO is ON. halfloginuser is %d, total login user is %d\n",lsm->halfloginset.size(),lsm->roleinfomap.size());
+			lsm->StartListen();
+		}
+		if(lsm->IsListening() && lsm->ExceedUserLimit(lsm->roleinfomap.size()))
+		{
+			DEBUG_PRINT("\t**********************************\n");
+			DEBUG_PRINT("\tStop Listening, user count=%d\n",lsm->roleinfomap.size());
+			DEBUG_PRINT("\t**********************************\n");
+			lsm->StopListen();
+		}
+	}
+
+	void OnTimeout()
+	{
+		GLinkServer *lsm = GLinkServer::GetInstance();
+		if (!lsm->ValidSid(link_save_sid)) return;
+		GLinkServer::GetInstance()->SessionError(link_save_sid, ERR_TIMEOUT, "Login Timeout.");
+	}
+
+};
+
+};
+#endif

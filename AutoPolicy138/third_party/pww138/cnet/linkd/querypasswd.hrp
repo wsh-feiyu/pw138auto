@@ -1,0 +1,84 @@
+
+#ifndef __GNET_QUERYPASSWD_HPP
+#define __GNET_QUERYPASSWD_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#include "querypasswdarg"
+#include "querypasswdres"
+
+#include "linkserver.hpp"
+#include "keyexchange.hpp"
+namespace GNET
+{
+
+class QueryPasswd : public Rpc
+{
+#define RPC_BASECLASS	Rpc
+	#include "querypasswd"
+#undef  RPC_BASECLASS
+	Manager::Session::ID link_save_sid;
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// QueryPasswdArg *arg = (QueryPasswdArg *)argument;
+		// QueryPasswdRes *res = (QueryPasswdRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// QueryPasswdArg *arg = (QueryPasswdArg *)argument;
+		QueryPasswdRes *res = (QueryPasswdRes *)result;
+		LinkServer *lsm = LinkServer::GetInstance();
+		
+		DEBUG_PRINT("linkd::receive querypasswd RPC from qqau....retcode=%d,link_save_sid=%d,userid=%d,passwd=%.*s\n",res->retcode,link_save_sid,res->userid,res->password.size(),(char*)res->password.begin());
+		switch(res->retcode)
+		{
+		case ERR_INVALID_ACCOUNT:
+			lsm->SessionError(link_save_sid, ERR_INVALID_ACCOUNT, "Invalid Login.");
+			return;
+		case ERR_TIMEOUT:
+			lsm->SessionError(link_save_sid, ERR_TIMEOUT, "Server Timeout.");
+			return;
+		}
+		Thread::RWLock::WRScoped l(lsm->locker_map);
+		if (!lsm->ValidSid(link_save_sid)) return;
+		DEBUG_PRINT("linkd::receive querypasswd RPC from qqau....session is valid\n",res->retcode,link_save_sid);
+		HMAC_MD5Hash hash;
+		Octets digest;
+		hash.SetParameter(res->password);
+		hash.Update(lsm->challengemap[link_save_sid]);
+		if (hash.Final(digest) != lsm->responsemap[link_save_sid])
+		{
+			lsm->SessionError(link_save_sid, ERR_INVALID_ACCOUNT, "Invalid Login.");
+			DEBUG_PRINT("linkd::receive querypasswd RPC from qqau....passwd is wrong\n",res->retcode,link_save_sid);
+			return;
+		}
+		lsm->useridmap[link_save_sid] = res->userid;
+		lsm->responsemap[link_save_sid].swap(res->password);
+		
+		DEBUG_PRINT("linkd::send keyexchange to client....userid=%d\n",res->userid);
+		KeyExchange keyexchange(PROTOCOL_KEYEXCHANGE);
+		keyexchange.Setup(lsm->identitymap[link_save_sid], lsm->responsemap[link_save_sid], lsm, link_save_sid);
+		
+		lsm->Send(link_save_sid, keyexchange);
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+		LinkServer *lsm = LinkServer::GetInstance();
+		Thread::RWLock::WRScoped l(lsm->locker_map);
+		if (!lsm->ValidSid(link_save_sid)) return;
+
+		DEBUG_PRINT("timeout userid is %.*s\n",lsm->identitymap[link_save_sid].size(),(char*)lsm->identitymap[link_save_sid].begin());
+		LinkServer::GetInstance()->SessionError(link_save_sid, ERR_TIMEOUT, "Authentication Timeout.");
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,141 @@
+
+#ifndef __GNET_GETUSER_HPP
+#define __GNET_GETUSER_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#ifdef USE_BDB
+#include "dbbuffer.h"
+#endif
+#include "userid"
+#include "userres"
+#include "useridextra"
+
+#include "kickoutuser.hpp"
+#include "getrole.hrp"
+#include "gdeliveryserver.hpp"
+#include "putuser.hrp"
+#include "rolelist_re.hpp"
+#include "gamedbclient.hpp"
+#include "mapuser.h"
+#include "accountloginrecord.hpp"
+
+namespace GNET
+{
+
+class GetUser : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "getuser"
+#undef	RPC_BASECLASS
+	unsigned int save_link_sid;
+	unsigned int save_localsid;
+	void GetNextRole(int next_role, int userid, int logicuid)
+	{
+		if (next_role==_HANDLE_END)
+		{
+			DEBUG_PRINT("gdelivery::getuser: get user information . No more role exist.\n");
+			GDeliveryServer::GetInstance()->Send(save_link_sid,RoleList_Re(ERR_SUCCESS,_HANDLE_END,userid,save_localsid,RoleInfoVector()));
+		}
+		else
+		{
+			DEBUG_PRINT("gdelivery::getuser: get user information . Requery role(id=%d) to DB(next_role=%d)\n",logicuid+next_role,next_role);
+			GetRole* rpc=(GetRole*) Rpc::Call(RPC_GETROLE,RoleArg(RoleId(logicuid+next_role)));
+			rpc->save_link_sid=save_link_sid;
+			rpc->save_localsid=save_localsid;
+			GameDBClient::GetInstance()->SendProtocol(rpc);
+		}	
+
+	}
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+#ifdef USE_BDB
+		UserID *arg = (UserID *)argument;
+		UserRes *res = (UserRes *)result;
+		Marshal::OctetsStream key, value;
+		key << *arg;
+		res->retcode = DBBuffer::buf_find( "user", key, value );
+		if( 0 == res->retcode )
+			value >> res->value;
+#endif
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		UserID *arg = (UserID *)argument;
+		UserRes *res = (UserRes *)result;
+		
+		GDeliveryServer* dsm=GDeliveryServer::GetInstance();
+		Thread::RWLock::WRScoped l(UserContainer::GetInstance().GetLocker());
+		UserInfo* userinfo=UserContainer::GetInstance().FindUser(arg->id,save_link_sid,save_localsid);
+		if (NULL==userinfo) { return; }
+		
+		if (res->retcode==ERR_DATANOTFIND) //no such user in gamedb
+		{
+			//put user into DB
+			DEBUG_PRINT("gdelivery::getuser: user is not exist, put user into db.\n");
+			UserPair up;
+			up.key.id=arg->id;
+			up.value.logicuid=0; 
+			up.value.rolelist=ROLELIST_DEFAULT;
+			up.value_extra.login_time = Timer::GetTime();
+			up.value_extra.login_ip = 0;
+			PutUser* rpc=(PutUser*)Rpc::Call(RPC_PUTUSER,up);
+			rpc->save_link_sid=save_link_sid;
+			rpc->save_localsid=save_localsid;
+				
+			if (!GameDBClient::GetInstance()->SendProtocol(rpc))
+				dsm->Send(save_link_sid,RoleList_Re(ERR_ROLELIST,_HANDLE_END,arg->id,save_localsid,RoleInfoVector()));
+		}
+		else if (res->retcode==ERR_SUCCESS)
+		{
+			//部分user被分配了负的logicuid，禁止登陆!
+			if(res->value.logicuid > 0x7FFFFFFF)
+			{
+				Log::log(LOG_ERR,"gdeliveryd::getuser logicuid<0, userid=%d,logicuid=%d",arg->id, res->value.logicuid);
+				dsm->Send(save_link_sid,KickoutUser(arg->id,save_localsid,ERR_ROLELIST));
+				return;
+			}
+			
+			//DEBUG_PRINT("rolelist%x\n",res->value.rolelist);
+			//get role info
+			DEBUG_PRINT("GDeliveryd::GetUser::uid=%d, logicuid=%d\n", arg->id, res->value.logicuid);
+			UserContainer::GetInstance().InsertLogicuid(arg->id, res->value.logicuid);
+			userinfo->logicuid = res->value.logicuid;
+			userinfo->rolelist=UserInfo::RoleList(res->value.rolelist);
+			userinfo->rolelist.SeekToBegin();
+			if( res->value_extra.login_time != 0 && res->value_extra.login_ip != 0 )
+			{
+				AccountLoginRecord alr;
+				alr.userid = arg->id;
+				alr.localsid =	userinfo->localsid; 
+				alr.login_time = res->value_extra.login_time;
+				alr.login_ip = res->value_extra.login_ip;
+				dsm->Send(save_link_sid,alr);
+			}
+			
+			GetNextRole(userinfo->rolelist.GetNextRole(), arg->id, res->value.logicuid);
+			
+		}
+		else
+		{
+			dsm->Send(save_link_sid,KickoutUser(arg->id,save_localsid,ERR_ROLELIST));
+		}
+	}
+
+	void OnTimeout(Rpc::Data *argument)
+	{
+		// TODO Client Only
+		UserID *arg = (UserID *)argument;
+		GDeliveryServer* dsm=GDeliveryServer::GetInstance();
+		dsm->Send(save_link_sid,RoleList_Re(ERR_ROLELIST,_HANDLE_END,arg->id,save_localsid,RoleInfoVector()));
+		dsm->Send(save_link_sid,KickoutUser(arg->id,save_localsid,ERR_ROLELIST));
+		Log::log(LOG_ERR,"Get user rolelist failed.(timeout). logicuid=%d\n",arg->id);
+	}
+
+};
+
+};
+#endif

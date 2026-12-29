@@ -1,0 +1,124 @@
+
+#ifndef __GNET_DBHOMEMESSAGELIST_HPP
+#define __GNET_DBHOMEMESSAGELIST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomemessageentry"
+#include "ghomemessage"
+#include "dbhomemessagelistarg"
+#include "dbhomemessagelistres"
+
+namespace GNET
+{
+
+class ListHomeMessageQuery : public StorageEnv::IQuery
+{
+    std::vector<GHomeMessage>* plist;
+    std::vector<GHomeMessage> homemsgs;
+    int total;
+	Octets last;
+public:
+    ListHomeMessageQuery(std::vector<GHomeMessage>* p) : plist(p), total(0)
+    {
+    }
+
+    bool Update( StorageEnv::Transaction& txn, Octets& key, Octets& value)
+    {
+        try
+        {
+            if( total > 2000 /* || size xxx */ )
+			{
+				last = key;
+                return false;
+			}
+
+            Marshal::OctetsStream stream(value), keystream(key);
+            int id;
+            stream >> homemsgs;
+            keystream >> id;
+            if( !stream.eos() || !keystream.eos() || homemsgs.empty() ) throw Marshal::Exception();
+			for(std::vector<GHomeMessage>::const_iterator it = homemsgs.begin(), ie =homemsgs.end();
+				it != ie; ++it)
+			{
+				if( it->hid != id ) throw Marshal::Exception();
+	            plist->push_back((*it));
+    	        total += it->list.size();
+			}
+            //size += 85 + detail.item.data.size();
+        } catch ( Marshal::Exception & ) {
+            Log::log( LOG_ERR, "ListHomeMessageQuery, error unmarshal.");
+            throw DbException(DB_OLD_VERSION);
+        }
+        return true;
+    }
+	const Octets& GetHandle() { return last; }
+};
+
+class DBHomeMessageList : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbhomemessagelist"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBHomeMessageListArg *arg = (DBHomeMessageListArg *)argument;
+		DBHomeMessageListRes *res = (DBHomeMessageListRes *)result;
+		res->retcode = ERR_VERIFYFAILED;
+		res->homes.clear();
+		res->handle.clear();
+
+        Marshal::OctetsStream key, value;
+        ListHomeMessageQuery q(&(res->homes));
+        try
+        {
+            StorageEnv::Storage * phome = StorageEnv::GetStorage("homemessage");
+            if( !phome ) throw DbException(DB_OLD_VERSION);
+            StorageEnv::AtomTransaction txn;
+            try{
+                StorageEnv::Storage::Cursor cursor = phome->cursor( txn );
+                Octets begin = arg->handle;
+                cursor.walk(begin, q );
+				res->handle = q.GetHandle();
+                LOG_TRACE("DBHomeMessageList, size=%d, handle=%d\n", res->homes.size(), res->handle.size());
+                res->retcode = ERR_SUCCESS;
+            }
+            catch ( DbException e ) { throw; }
+            catch ( ... )
+            {
+                DbException e( DB_OLD_VERSION );
+                txn.abort( e );
+                throw e;
+            }
+        }
+        catch ( DbException e )
+        {
+            Log::log( LOG_ERR, "DBHomeMessageList, what=%s.\n", e.what() );
+            if(e.get_errno()==DB_LOCK_DEADLOCK)
+                res->retcode = ERR_AGAIN;
+            else
+                res->retcode = ERR_AS_BID_NOTFOUND;
+        }
+		catch( ... ) { res->retcode = ERR_VERIFYFAILED; }
+		if( res->retcode != ERR_SUCCESS ) { res->homes.clear(); res->handle.clear(); }
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// DBHomeMessageListArg *arg = (DBHomeMessageListArg *)argument;
+		// DBHomeMessageListRes *res = (DBHomeMessageListRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

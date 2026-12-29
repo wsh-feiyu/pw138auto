@@ -1,0 +1,59 @@
+
+#ifndef __GNET_DBGETHOME_HPP
+#define __GNET_DBGETHOME_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbhomeid"
+#include "dbhomedata2"
+
+#include "homemanager.h"
+
+namespace GNET
+{
+
+class DBGetHome : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbgethome"
+#undef	RPC_BASECLASS
+
+	Octets xid;
+	int reason;
+	std::vector<int> lockedplayers;
+	std::vector<int> lockedtids;
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBHomeID *arg = (DBHomeID *)argument;
+		// DBHomeData *res = (DBHomeData *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		DBHomeID *arg = (DBHomeID *)argument;
+		DBHomeData2 *res = (DBHomeData2 *)result;
+		if( res->retcode == 0 || res->retcode == 1 )
+		{
+			HomeManager::GetInstance()->DBGetHomeSucceed(reason, xid, lockedplayers, lockedtids, res, res->retcode == 0 );
+		}
+		else
+		{
+			HomeManager::GetInstance()->DBGetHomeFail(reason, xid, lockedplayers, lockedtids, arg);
+		}
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+		DBHomeID *arg = (DBHomeID *)argument;
+		HomeManager::GetInstance()->DBGetHomeFail(reason, xid, lockedplayers, lockedtids, arg);
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,98 @@
+
+#ifndef __GNET_DBSELLCANCEL_HPP
+#define __GNET_DBSELLCANCEL_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "sellid"
+#include "dbsyncsellinfores"
+#include "cardmarket.h"
+#include "mapuser.h"
+#include "gdeliveryserver.hpp"
+#include "gamedbclient.hpp"
+#include "sellcancel_re.hpp"
+#include "dbsyncsellinfo.hrp"
+namespace GNET
+{
+
+class DBSellCancel : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbsellcancel"
+#undef	RPC_BASECLASS
+	unsigned int save_linksid;
+	unsigned int save_localsid;
+	const char* IP(int userid)
+	{
+		return UserContainer::GetInstance().GetUserIP(userid).c_str();
+	}
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// SellID *arg = (SellID *)argument;
+		// DBSyncSellInfoRes *res = (DBSyncSellInfoRes *)result;
+	}
+	void SendResult(int retcode,int sellid)
+	{
+		GDeliveryServer::GetInstance()->Send(
+				save_linksid,
+				SellCancel_Re(retcode,save_localsid,sellid)
+			);	
+	}
+	void ResendRequest( SellID &arg )
+	{
+		DBSellCancel* rpc=(DBSellCancel*) Rpc::Call(RPC_DBSELLCANCEL,arg);
+		rpc->save_linksid=save_linksid;
+		rpc->save_localsid=save_localsid;
+		GameDBClient::GetInstance()->SendProtocol( rpc );
+	}
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		SellID *arg = (SellID *)argument;
+		DBSyncSellInfoRes *res = (DBSyncSellInfoRes *)result;
+		Log::formatlog("sellpoint","dbsellcancel. retcode=%d,sellid=%d,roleid=%d,IP:%s\n",res->retcode,arg->sellid,arg->roleid, IP(UserContainer::Roleid2Userid(arg->sellid)));
+		if ( res->retcode==ERR_SUCCESS || res->retcode==ERR_DATANOTFIND )
+		{
+			CardMarket::GetInstance().RmvSell( arg->sellid );	
+			SendResult(ERR_SUCCESS,arg->sellid);
+		}
+		else switch (res->retcode)
+		{
+			default:
+				//send result to client
+				SendResult(res->retcode,arg->sellid);
+				break;
+			case ERR_SP_DBNOTSYNC:
+				//sync with gamedbd
+				for ( size_t i=0;i<res->list.size();++i )
+					CardMarket::GetInstance().AddSell( res->list[i] );
+				SendResult(res->retcode,arg->sellid);
+				break;	
+			case ERR_SP_DBDEADLOCK:
+				//resend request
+				ResendRequest( *arg );
+				break;	
+		}
+	}
+
+	void OnTimeout(Rpc::Data *argument)
+	{
+		// TODO Client Only
+		SellID *arg = (SellID *)argument;
+		//DBSyncSellInfoRes *res = (DBSyncSellInfoRes *)result;
+		Log::log(LOG_ERR,"dbsellcancel. timeout. sellid=%d,roleid=%d,IP:%s\n",arg->sellid,arg->roleid, 
+				IP(UserContainer::Roleid2Userid(arg->sellid)));
+		SendResult(ERR_TIMEOUT,arg->sellid);
+		//sync info with Gamedbd
+		GameDBClient::GetInstance()->SendProtocol(
+				Rpc::Call( RPC_DBSYNCSELLINFO,RoleId(arg->roleid) )
+			);
+
+	}
+
+};
+
+};
+#endif

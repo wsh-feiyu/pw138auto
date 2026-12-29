@@ -1,0 +1,235 @@
+
+#ifndef __GNET_GETROLE_HPP
+#define __GNET_GETROLE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+#ifdef USE_BDB
+#include "dbbuffer.h"
+#endif
+#include "roleid"
+#include "rolearg"
+#include "groleinventory"
+#include "roleres"
+
+#include "rolelist_re.hpp"
+/*
+#include "gamedbclient.hpp"
+#include "dbdeleterole.hrp"
+*/
+#include "accountdelrole.hrp"
+#include "gdeliveryserver.hpp"
+#include "groledbclient.hpp"
+#include "gproviderserver.hpp"
+#include "../common/conv_charset.h"
+
+//GM forbid related headers
+#include "forbid.hxx"
+#include "gmshutuprole.hpp"
+#include "mapforbid.h"
+#include "maplinkserver.h"
+#include "mapuser.h"
+#define EQUIPMENT_SIZE	17
+namespace GNET
+{
+
+class GetRole : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "getrole"
+#undef	RPC_BASECLASS
+	unsigned int save_link_sid;
+	unsigned int save_localsid;
+	void RoleDetail2EquipVector(GRoleDetail& role,IntVector& equip)
+	{
+		equip.resize(EQUIPMENT_SIZE);
+		for (size_t i=0;i<role.equipment.size();i++)
+		{
+			if (role.equipment[i].pos<EQUIPMENT_SIZE)
+				equip.GetVector()[role.equipment[i].pos]=role.equipment[i].id;
+		}
+		DEBUG_PRINT("<<<<<<gdelivery:: getrole : equip size=%d >>>>>>>>>>>\n",equip.size());
+	}
+	void HandleForbid(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		//RoleArg *arg = (RoleArg *)argument;
+		RoleRes *res = (RoleRes *)result;
+		if (res->retcode != ERR_SUCCESS) return;
+		GRoleForbidVector& forbid=res->value.forbid;
+		int time_left=0;
+		for (size_t i=0;i<forbid.size();i++)
+		{
+			time_left=forbid[i].createtime+forbid[i].time-time(NULL);
+			if (time_left<=0) continue;
+			switch (forbid[i].type)
+			{
+				case Forbid::FBD_FORBID_TALK:
+					//send to link
+					//DEBUG_PRINT("gdeliveryd::getrole: roleid(%d) is forbidden to Talk. timeleft=%d,reason=%.*s\n",res->value.id,time_left,forbid[i].reason.size(),(char*)forbid[i].reason.begin());
+					LinkServer::GetInstance().BroadcastProtocol(GMShutupRole(_ROLE_INVALID,_SID_INVALID,
+								res->value.id,time_left,forbid[i].reason));
+					break;
+				case Forbid::FBD_FORBID_TRADE:
+					{
+					//add to forbid map
+						//DEBUG_PRINT("gdelivery::getrole: roleid(%d) is forbidden to Trade. timeleft=%d,reason=%.*s\n",res->value.id,time_left,forbid[i].reason.size(),(char*)forbid[i].reason.begin());
+						forbid[i].time=time_left;
+						ForbidTrade::GetInstance().SetForbidTrade( res->value.id, forbid[i] );
+					break;
+					}
+				case Forbid::FBD_FORBID_SELL:
+					//send to game? or game get this by itself
+					break;
+				case Forbid::FBD_FORBID_LOGIN:
+					//add to forbid map
+					{
+						//DEBUG_PRINT("gdeliveryd::getrole: roleid(%d) is forbidden to Login. timeleft=%d,reason=%.*s\n",res->value.id,time_left,forbid[i].reason.size(),(char*)forbid[i].reason.begin());
+						forbid[i].time=time_left;
+						ForbidRoleLogin::GetInstance().SetForbidRoleLogin(res->value.id, forbid[i]);
+					}
+					break;	
+			}
+		}
+	}
+	void HandleRoleList(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		RoleArg *arg = (RoleArg *)argument;
+		RoleRes *res = (RoleRes *)result;
+	
+		GDeliveryServer* dsm=GDeliveryServer::GetInstance();
+		Thread::RWLock::WRScoped l(UserContainer::GetInstance().GetLocker());
+		UserInfo* userinfo=UserContainer::GetInstance().FindUser(UserContainer::Roleid2Userid(arg->key.id),save_link_sid,save_localsid);
+		if (NULL==userinfo) 
+		{ 
+			Log::log(LOG_ERR, "gdelivery::getrole:: can not find user info for role %d", arg->key.id);
+			return; 
+		}
+
+		if (res->retcode != ERR_SUCCESS)
+		{
+			Log::log(LOG_ERR,"gdelivery::getrole:: get role %d failed. retcode=%d\n",arg->key.id,res->retcode);
+			dsm->Send(save_link_sid,RoleList_Re(ERR_ROLELIST,(arg->key.id % MAX_ROLE_COUNT)/*_HANDLE_END*/,UserContainer::Roleid2Userid(arg->key.id),save_localsid,RoleInfoVector()));
+			return;
+		}
+		
+		RoleInfoVector rolelist;
+		GRoleDetail& role=res->value;
+
+		DEBUG_PRINT("\t\nGDeliveryd::getrole: roleid=%d, worldtag=%d, x=%d, y=%d, z=%d\n",role.id, role.worldtag, role.posx, role.posy, role.posz);
+
+		if (role.worldtag==0) role.worldtag=1;
+		//IntVector equipment;
+		//Octets name_gbk;
+		//conv_charset("USC2","GBK",role.name,name_gbk);
+		//CharsetConverter::conv_charset_u2g(role.name,name_gbk);
+		//DEBUG_PRINT("\t\ngdelivery::getrole: name=%.*s,occupation=%d,level=%d\n",name_gbk.size(),(char*)name_gbk.begin(),role.cls,role.level);
+
+		time_t now=time(NULL);
+		switch (role.status)
+		{
+		case _ROLE_STAT_NORMAL:
+		case _ROLE_STAT_FROZEN: 
+			//RoleDetail2EquipVector(role,equipment);	
+			rolelist.add( RoleInfo(
+						role.id, role.gender, role.race,
+						role.cls, role.level, role.level2, role.name,
+						role.custom_data,
+						role.equipment,
+						role.status,
+						role.delete_time, role.create_time, role.lastlogin_time,
+						role.posx, role.posy, role.posz,
+						role.worldtag,
+						role.custom_status,
+						role.charactermode) );
+			/*(new version) gameserver id is obtained from gameserver itself*/
+			userinfo->role2game[role.id % MAX_ROLE_COUNT]=GProviderServer::FindGameServer(GProviderServer::point_t(role.posx,role.posy,role.posz), role.worldtag);
+			userinfo->role_pos[role.id % MAX_ROLE_COUNT]=UserInfo::point_t(role.posx,role.posy,role.posz);
+			userinfo->worldtag[role.id % MAX_ROLE_COUNT]=role.worldtag;
+			userinfo->role_status[role.id % MAX_ROLE_COUNT]=role.status;
+			if ( now - role.create_time < 172800 /* 48 hours*/ )
+				userinfo->newrole[role.id % MAX_ROLE_COUNT]=true;
+			userinfo->create_time[role.id % MAX_ROLE_COUNT]=role.create_time;
+			dsm->Send(save_link_sid,RoleList_Re(ERR_SUCCESS,(role.id % MAX_ROLE_COUNT),UserContainer::Roleid2Userid(role.id),save_localsid,rolelist));
+			//DEBUG_PRINT("gdelivery::getrole:get role info, send to linkd. Role in Normal state. roleid=%d\n",role.id);
+			break;
+		case _ROLE_STAT_READYDEL:
+			//RoleDetail2EquipVector(role,equipment);	
+			rolelist.add( RoleInfo(
+						role.id, role.gender, role.race,
+						role.cls, role.level, role.level2, role.name,
+						role.custom_data,
+						role.equipment,
+						role.status,
+						role.delete_time, role.create_time, role.lastlogin_time,
+						role.posx, role.posy, role.posz,
+						role.worldtag,
+						role.custom_status,
+						role.charactermode) );
+			userinfo->role2game[role.id % MAX_ROLE_COUNT]=_GAMESERVER_ID_INVALID;
+			userinfo->worldtag[role.id % MAX_ROLE_COUNT]=role.worldtag;
+			if ( now - role.create_time < 172800 /* 48 hours*/ )
+				userinfo->newrole[role.id % MAX_ROLE_COUNT]=true;
+			userinfo->create_time[role.id % MAX_ROLE_COUNT]=role.create_time;
+			userinfo->role_status[role.id % MAX_ROLE_COUNT]=role.status;
+
+			dsm->Send(save_link_sid,RoleList_Re(ERR_SUCCESS,(role.id % MAX_ROLE_COUNT),UserContainer::Roleid2Userid(role.id),save_localsid,rolelist));
+			//DEBUG_PRINT("gdelivery::getrole:get role info, send to linkd. Role Ready to Del, roleid=%d,delete_time=%d\n",role.id,role.delete_time);
+			break;
+		case _ROLE_STAT_MUSTDEL:
+			userinfo->role2game[role.id % MAX_ROLE_COUNT]=_GAMESERVER_ID_INVALID;
+			//(final version)send dbdeleterole to gameDB(permanently remove the role)
+			{
+				DBDeleteRole* rpc=(DBDeleteRole*) Rpc::Call(RPC_DBDELETEROLE,DBDeleteRoleArg(role.id,false));//do not send result to client
+				GameDBClient::GetInstance()->SendProtocol(rpc);
+			}
+			//send getnextrole to DB
+			int next_role=userinfo->rolelist.GetNextRole();
+			if (next_role==_HANDLE_END)
+			{
+				//DEBUG_PRINT("gdelivery::getrole: reach to last role, send rolelist_re to linkd.\n");
+				dsm->Send(save_link_sid,RoleList_Re(ERR_SUCCESS,_HANDLE_END,UserContainer::Roleid2Userid(role.id),save_localsid,RoleInfoVector()));
+			}
+			else
+			{
+				DEBUG_PRINT("gdelivery::rolelist: find next role, send getrole RPC to DB.\n");
+				//GetRole* rpc=(GetRole*) Rpc::Call(RPC_GETROLE, RoleArg(RoleId(UserContainer::Roleid2Userid(role.id)+next_role)) );
+				GetRole* rpc=(GetRole*) Rpc::Call(RPC_GETROLE, RoleArg(RoleId(LOGICUID(role.id)+next_role)) );
+				rpc->save_link_sid=save_link_sid;
+				rpc->save_localsid=save_localsid;
+				GameDBClient::GetInstance()->SendProtocol(rpc);
+			}
+			break;
+		}
+
+	}
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+#ifdef USE_BDB
+#endif
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		HandleForbid(argument,result,manager,sid);
+		HandleRoleList(argument,result,manager,sid);
+	}
+
+	void OnTimeout(Rpc::Data *argument)
+	{
+		// TODO Client Only
+		RoleArg *arg = (RoleArg *)argument;
+		GDeliveryServer* dsm=GDeliveryServer::GetInstance();
+		{
+			Thread::RWLock::RDScoped l(UserContainer::GetInstance().GetLocker());
+			UserInfo* userinfo=UserContainer::GetInstance().FindUser(UserContainer::Roleid2Userid(arg->key.id),save_link_sid,save_localsid);
+			if (NULL==userinfo) { return; }
+		}
+		dsm->Send(save_link_sid,RoleList_Re(ERR_ROLELIST,(arg->key.id % MAX_ROLE_COUNT)/*_HANDLE_END*/,UserContainer::Roleid2Userid(arg->key.id),save_localsid,RoleInfoVector()));
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,42 @@
+
+#ifndef __GNET_FRIENDEDADD_HPP
+#define __GNET_FRIENDEDADD_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "friendedaddarg"
+#include "friendedaddres"
+
+namespace GNET
+{
+
+class FriendedAdd : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "friendedadd"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// FriendedAddArg *arg = (FriendedAddArg *)argument;
+		// FriendedAddRes *res = (FriendedAddRes *)result;;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// FriendedAddArg *arg = (FriendedAddArg *)argument;
+		// FriendedAddRes *res = (FriendedAddRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,49 @@
+
+#ifndef __GNET_ACREQUESTLOGINFO_HPP
+#define __GNET_ACREQUESTLOGINFO_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "acrequest"
+#include "acloginfores"
+
+namespace GNET
+{
+
+class ACRequestLogInfo : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "acrequestloginfo"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		 ACRequest *arg = (ACRequest *)argument;
+		printf("got rcp request, zoneid %d, roleid %d\n", arg->zoneid, arg->roleid);
+		 ACLogInfoRes *res = (ACLogInfoRes *)result;
+		res->rescode = 0;
+		ACLogInfo info;
+		info.log_type = 1;
+		info.logtime = 323423;
+		res->res.push_back(info);
+		res->res.push_back(ACLogInfo());		
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		// ACRequest *arg = (ACRequest *)argument;
+		// ACLogInfoRes *res = (ACLogInfoRes *)result;
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

@@ -1,0 +1,82 @@
+
+#ifndef __GNET_DBDELETEROLE_HPP
+#define __GNET_DBDELETEROLE_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "dbdeleterolearg"
+#include "dbdeleteroleres"
+#include "deleterole_re.hpp"
+
+#include "announcefactionroledel.hrp"
+#include "gfactionclient.hpp"
+#include "mapuser.h"
+
+#include "postdeleterole.hrp"
+#include "uniquenameclient.hpp"
+#include "gdeliveryserver.hpp" //for zoneid
+namespace GNET
+{
+
+class DBDeleteRole : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbdeleterole"
+#undef	RPC_BASECLASS
+	void NotifyUniqueNameSvr(int userid, int zoneid,int roleid,Octets& rolename)
+	{
+		DEBUG_PRINT("dbdeleterole: Notify UniqueNameServer. zoneid=%d,roleid=%d,rolename.size=%d\n",
+				zoneid,roleid,rolename.size() );
+		UniqueNameClient::GetInstance()->SendProtocol(
+				Rpc::Call( RPC_POSTDELETEROLE,PostDeleteRoleArg(userid, zoneid,roleid,rolename) )
+			);	
+	}
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// DBDeleteRoleArg *arg = (DBDeleteRoleArg *)argument;
+		// DBDeleteRoleRes *res = (DBDeleteRoleRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// TODO
+		DBDeleteRoleArg *arg = (DBDeleteRoleArg *)argument;
+		DBDeleteRoleRes *res = (DBDeleteRoleRes *)result;  
+		
+		GDeliveryServer* dsm=GDeliveryServer::GetInstance();
+		//remove user baseinfo from cache
+		dsm->rbcache.remove(arg->roleid);
+		
+		Thread::RWLock::WRScoped l(UserContainer::GetInstance().GetLocker());
+		UserInfo * pinfo = UserContainer::GetInstance().FindUser(UserContainer::Roleid2Userid(arg->roleid));
+		
+		if (res->retcode == ERR_SUCCESS)
+		{
+			//TODO: announce gfactionserver, the role is delete
+			if (!GFactionClient::GetInstance()->SendProtocol(
+					Rpc::Call(RPC_ANNOUNCEFACTIONROLEDEL,AnnounceFactionRoleDelArg(arg->roleid,dsm->zoneid,res->faction)) ) )
+			{
+				Log::log(LOG_ERR,"dbdeleterole::delete role %d in GameDBD successfully. But Announce FactionServer failed.",arg->roleid);
+			}
+			STAT_DAY("role-delete",1);
+			if (pinfo!=NULL)
+			{
+				pinfo->rolelist.DelRole(arg->roleid % MAX_ROLE_COUNT);
+				pinfo->role2game[arg->roleid % MAX_ROLE_COUNT]=_GAMESERVER_ID_INVALID;
+			}
+			if ( !arg->create_rollback )
+				NotifyUniqueNameSvr(res->userid, dsm->zoneid,arg->roleid,res->rolename);
+		}
+	}
+
+	void OnTimeout(Rpc::Data *argument)
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif

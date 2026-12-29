@@ -1,0 +1,209 @@
+
+#ifndef __GNET_DBSAVEHOME_HPP
+#define __GNET_DBSAVEHOME_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "ghomemessageentry"
+#include "ghomemessage"
+#include "ghomebase"
+#include "ghomestorehouse"
+#include "ghomedata"
+#include "ghometerrain"
+#include "ghometerraindraft"
+#include "ghomeproduct"
+#include "ghometreasure"
+#include "ghomesaveflag"
+#include "dbhomeid"
+#include "dbhomedata"
+#include "dbsavehomearg"
+
+
+namespace GNET
+{
+
+class DBSaveHome : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "dbsavehome"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		DBSaveHomeArg *arg = (DBSaveHomeArg *)argument;
+		RpcRetcode *res = (RpcRetcode *)result;
+		if( arg->savetype == 0 || arg->putargs.empty() )
+		{
+			Log::log(LOG_ERR, "savehome: automatic init or delete-only save blocked, reason=%d", arg->savetype);
+			res->retcode = ERR_VERIFYFAILED;
+			return;
+		}
+
+        try
+        {
+            StorageEnv::Storage * pplayer = StorageEnv::GetStorage("homeplayer");
+            StorageEnv::Storage * pstorage = StorageEnv::GetStorage("homestorage");
+            StorageEnv::Storage * phome = StorageEnv::GetStorage("homedata");
+            StorageEnv::Storage * pmsg = StorageEnv::GetStorage("homemessage");
+            StorageEnv::Storage * pterrain = StorageEnv::GetStorage("hometerrain");
+            StorageEnv::Storage * pdraft = StorageEnv::GetStorage("homedraft");
+            StorageEnv::Storage * ptreasure = StorageEnv::GetStorage("hometreasure");
+            StorageEnv::AtomTransaction txn;
+            try
+            {
+				DBHomeID *delarg = &(arg->deletearg);
+				for(std::vector<int>::const_iterator it = delarg->players.begin(), ie = delarg->players.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: deleteplayer, roleid=%d, reason=%d.\n", (*it), arg->savetype);
+                    pplayer->del( Marshal::OctetsStream() << (*it), txn);
+				}
+                for(std::vector<int>::const_iterator it = delarg->storages.begin(), ie = delarg->storages.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: deletestorage, roleid=%d, reason=%d.\n", (*it), arg->savetype);
+                    pstorage->del( Marshal::OctetsStream() << (*it), txn);
+				}
+                for(std::vector<int>::const_iterator it = delarg->homes.begin(), ie = delarg->homes.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: deletehome, homeid=%d, reason=%d.\n", (*it), arg->savetype);
+                    phome->del( Marshal::OctetsStream() << (*it), txn);
+				}
+                for(std::vector<int>::const_iterator it = delarg->messages.begin(), ie = delarg->messages.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: deletemessage, homeid=%d, reason=%d.\n", (*it), arg->savetype);
+                    pmsg->del( Marshal::OctetsStream() << (*it), txn);
+				}
+                for(std::vector<int>::const_iterator it = delarg->terrains.begin(), ie = delarg->terrains.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: deleteterrain, tid=0x%08x, reason=%d.\n", (*it), arg->savetype);
+                    pterrain->del( Marshal::OctetsStream() << (*it), txn);
+				}
+                for(std::vector<int>::const_iterator it = delarg->drafts.begin(), ie = delarg->drafts.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: deletedraft, tid=0x%08x, reason=%d.\n", (*it), arg->savetype);
+                    pdraft->del( Marshal::OctetsStream() << (*it), txn);
+				}
+                for(std::vector<int>::const_iterator it = delarg->treasures.begin(), ie = delarg->treasures.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: deletetreasure, tid=0x%08x, reason=%d.\n", (*it), arg->savetype);
+                    ptreasure->del( Marshal::OctetsStream() << (*it), txn);
+				}
+				
+
+				for(std::vector<DBHomeData>::iterator it0 = arg->putargs.begin(), ie0 = arg->putargs.end();
+					it0 != ie0; ++it0)
+				{		
+				GHomeBase &player = it0->player;
+				Marshal::OctetsStream key;
+				Marshal::OctetsStream value;
+				key << player.roleid;
+				GHomeBase old;
+                if( pplayer->find( key, value, txn ) )
+				{
+					value >> old;
+	                if( player.timestamp-old.timestamp <=0 )
+                	{
+            	        Log::log(LOG_ERR,"savehome, fatal, timestamp mismatch. %d<%d, roleid=%d, reason=%d",
+							player.timestamp, old.timestamp, player.roleid, arg->savetype);
+						res->retcode = ERR_VERIFYFAILED;
+						txn.abort(DbException(DB_OLD_VERSION));
+						return;
+	                }
+				}				
+
+				if( player.homes.empty() )
+				{
+					LOG_TRACE( "savehome: deleteplayer, roleid=%d, reason=%d.\n", player.roleid, arg->savetype);
+					pplayer->del( Marshal::OctetsStream() << player.roleid, txn);
+					LOG_TRACE( "savehome: deletestorage, roleid=%d, reason=%d.\n", player.roleid, arg->savetype);
+                    pstorage->del( Marshal::OctetsStream() << player.roleid, txn);
+				}
+				else
+				{
+
+					// save player data
+		            pplayer->insert(Marshal::OctetsStream()<< player.roleid, Marshal::OctetsStream()<<(player), txn);
+	
+					// save storage data
+					for(std::vector<GHomeStorehouse>::iterator it = it0->storages.begin(),ie = it0->storages.end();it != ie;++it)
+					{
+						LOG_TRACE( "savehome: putstorage roleid=%-10d, timestamp=%d, reason=%d.\n",
+							player.roleid, player.timestamp, arg->savetype);
+		                pstorage->insert(Marshal::OctetsStream()<< (it->roleid), Marshal::OctetsStream()<<(*it), txn);
+					}
+				}
+				// save home data
+				for(std::vector<GHomeData>::iterator it = it0->homes.begin(), ie = it0->homes.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: puthome roleid=%-10d, hid=%d, timestamp=%d, reason=%d.\n",
+						player.roleid, (it->hid), player.timestamp, arg->savetype);
+		            phome->insert(Marshal::OctetsStream() << (it->hid), Marshal::OctetsStream() << (*it), txn);
+				}
+				// save message data
+				std::vector<GHomeMessage>::const_iterator msgitb = it0->msgs.begin(), msgite = it0->msgs.end(), msgito;
+				while( msgitb != msgite )
+				{
+					msgito = msgitb;
+					++msgitb;
+					if( msgitb == msgite ) break;
+					++msgitb;
+					LOG_TRACE( "savehome: putmessage roleid=%-10d, hid=%d, timestamp=%d, reason=%d.\n",
+						player.roleid, (msgito->hid), player.timestamp, arg->savetype);
+	                pmsg->insert(Marshal::OctetsStream() << (msgito->hid), Marshal::OctetsStream()<<(
+						std::vector<GHomeMessage>(msgito, msgitb)),txn);
+				}
+
+				// save terrain data
+				for(std::vector<GHomeTerrain>::iterator it = it0->terrains.begin(), ie = it0->terrains.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: putterrain roleid=%-10d, tid=0x%08x, timestamp=%d, reason=%d.\n",
+						player.roleid, (it->tid), player.timestamp, arg->savetype);
+		            pterrain->insert(Marshal::OctetsStream()<< (it->tid), Marshal::OctetsStream()<<(*it), txn);
+                    pdraft->del( Marshal::OctetsStream() << (it->tid), txn);
+				}
+				// save terrain draft data
+				for(std::vector<GHomeTerrainDraft>::iterator it = it0->drafts.begin(), ie = it0->drafts.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: putdraft roleid=%-10d, tid=0x%08x, timestamp=%d, reason=%d.\n",
+						player.roleid, (it->tid), player.timestamp, arg->savetype);
+                	pdraft->insert(Marshal::OctetsStream()<< (it->tid), Marshal::OctetsStream()<<(*it), txn);
+				}
+				// save terrain treasure data
+				for(std::vector<GHomeTreasure>::iterator it = it0->treasures.begin(), ie = it0->treasures.end(); it != ie; ++it)
+				{
+					LOG_TRACE( "savehome: puttreasure roleid=%-10d, tid=0x%08x, timestamp=%d, reason=%d.\n",
+						player.roleid, (it->tid), player.timestamp, arg->savetype);
+                	ptreasure->insert(Marshal::OctetsStream()<< (it->tid), Marshal::OctetsStream()<<(*it), txn);
+				}
+				}
+
+                res->retcode = ERR_SUCCESS;
+            }
+            catch ( DbException e ) { txn.abort(e); throw; }
+            catch ( ... )
+            {
+                DbException ee( DB_OLD_VERSION );
+                txn.abort( ee );
+                throw ee;
+            }
+        }
+        catch ( DbException e )
+        {
+            Log::log( LOG_ERR, "savehome, reason=%d, what=%s\n", arg->savetype, e.what() );
+            res->retcode = -1;
+        }
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+	}
+
+	void OnTimeout()
+	{
+	}
+
+};
+
+};
+#endif

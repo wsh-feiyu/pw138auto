@@ -1,0 +1,55 @@
+
+#ifndef __GNET_QQADDFRIENDRQST_HPP
+#define __GNET_QQADDFRIENDRQST_HPP
+
+#include "rpcdefs.h"
+#include "callid.hxx"
+#include "state.hxx"
+
+#include "qqaddfriendrqstarg"
+#include "qqaddfriendrqstres"
+
+#include "linkserver.hpp"
+#include "deliveryclient.hpp"
+#include "qqaddfriend_re.hpp"
+namespace GNET
+{
+
+class QQAddFriendRqst : public Rpc
+{
+#define	RPC_BASECLASS	Rpc
+	#include "qqaddfriendrqst"
+#undef	RPC_BASECLASS
+
+	void Server(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		// QQAddFriendRqstArg *arg = (QQAddFriendRqstArg *)argument;
+		// QQAddFriendRqstRes *res = (QQAddFriendRqstRes *)result;
+	}
+
+	void Client(Rpc::Data *argument, Rpc::Data *result, Manager *manager, Manager::Session::ID sid)
+	{
+		QQAddFriendRqstArg *arg = (QQAddFriendRqstArg *)argument;
+		QQAddFriendRqstRes *res = (QQAddFriendRqstRes *)result;
+/*
+		QQAddFriend_Re qqaf_re(PROTOCOL_QQADDFRIEND_RE);
+		qqaf_re.result=res->retcode;
+		qqaf_re.srcroleid=arg->srcroleid;
+		qqaf_re.srcgroupid = arg->srcgroupid;
+		qqaf_re.dstroleid=arg->dstroleid;
+		qqaf_re.zoneid=arg->zoneid;
+		qqaf_re.localsid=sid;
+		qqaf_re.Process(manager,sid);
+*/
+		QQAddFriend_Re(res->retcode, arg->srcroleid, arg->srczoneid , arg->srcrolename, arg->dstroleid, arg->dstzoneid, arg->dstrolename, sid).Process(manager, sid);
+	}
+
+	void OnTimeout()
+	{
+		// TODO Client Only
+	}
+
+};
+
+};
+#endif
