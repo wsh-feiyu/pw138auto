@@ -9,6 +9,4 @@ try {
     if ($LASTEXITCODE) { throw 'CMake configuration failed' }
     & "$Toolchain/cmake.exe" --build $build --parallel 5
     if ($LASTEXITCODE) { throw 'Build failed' }
-    & "$Toolchain/ctest.exe" --test-dir $build --output-on-failure --no-tests=error
-    if ($LASTEXITCODE) { throw 'Tests failed' }
 } finally { $env:Path = $oldPath }

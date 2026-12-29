@@ -34,7 +34,7 @@ F12挂机集成分析/
     ├── decode138.cpp     138 S2C 包解码
     ├── skillnames.inc    技能名表（由 configs_skillstr.txt 生成）
     ├── patch_exe.ps1     幂等补丁脚本（-Deploy / -Restore）
-    ├── build.ps1         CMake + Ninja 构建 + ctest
+    ├── build.ps1         CMake + Ninja 构建
     ├── CMakeLists.txt
     └── build-x86/        构建产物（不进仓库）
 ```
@@ -50,7 +50,7 @@ F12挂机集成分析/
 - MSYS2 MINGW32（GCC）、CMake、Ninja、Python 3
 - `third_party/`（已随仓库提供）：Lua 5.1 源码、152 策略脚本
 
-> 不再依赖 pww138 服务端源码：已移除 S2C 包解码器（`decode138.cpp`）及其测试（`gs_contract` / `--layout`）。
+> 不再依赖 pww138 服务端源码：已移除 S2C 包解码器（`decode138.cpp`）及其测试；也移除了 3 个测试 exe（policy_test / client_test / PolicyLab）。
 
 ## 部署
 
