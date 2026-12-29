@@ -4,10 +4,14 @@ from pathlib import Path
 import re
 import sys
 
-root = Path(__file__).resolve().parents[2]
+import os
+root = Path(os.environ.get('PW138_ROOT') or Path(__file__).resolve().parents[2])
 client = root / '138客户端-版本号1274' / 'element' / 'elementclient.exe'
 source = root / '138v29 linux 反编译' / 'elementclient.exe.c'
 expected = 'ccddd0ccb6331eb3fa37a74d4f92bb5b4e6587dea46c6aa4cd79ae4cc25c595e'
+if not client.exists() or not source.exists():
+    print('SKIP reference_client: 未找到 138 参考客户端（设置 PW138_ROOT 指向工作区根目录即可运行）')
+    sys.exit(0)
 if hashlib.sha256(client.read_bytes()).hexdigest() != expected:
     sys.exit('Client build changed. Recheck the reference decompilation.')
 
