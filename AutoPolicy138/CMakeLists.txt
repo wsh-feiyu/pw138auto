@@ -17,19 +17,7 @@ add_custom_command(OUTPUT scripts.inc
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/embed.py" "${POLICY_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/bridge.lua" "${CMAKE_CURRENT_BINARY_DIR}/scripts.inc"
     DEPENDS embed.py bridge.lua "${POLICY_DIR}/allfiles.txt" ${POLICIES} VERBATIM)
-# pww138 不内置：需要用户自行放到这里（或用 -DPWW138= 指定）
-set(PWW138 "${CMAKE_CURRENT_SOURCE_DIR}/../../pww138" CACHE PATH "pww138 服务端源码目录（不内置，需自行放置）")
-if(NOT EXISTS "${PWW138}/cgame/common/protocol.h")
-    message(FATAL_ERROR
-        "未找到 pww138 服务端源码：${PWW138}\n"
-        "  本仓库不内置 pww138（138 服务端源码）。\n"
-        "  请把 pww138 源码放到：${PWW138}\n"
-        "  或用 -DPWW138=<pww138 路径> 指定。\n"
-        "  需要它的原因：decode138.cpp 使用 cgame/common/protocol.h 里的 S2C 命令号枚举；\n"
-        "  gs_contract 测试还需要 cgame/common/protocol_imp.h 等（可选）。")
-endif()
-add_library(AutoPolicy138 SHARED policy.cpp client138.cpp decode138.cpp scripts.inc)
-target_include_directories(AutoPolicy138 SYSTEM PRIVATE "${PWW138}/cgame")
+add_library(AutoPolicy138 SHARED policy.cpp client138.cpp scripts.inc)
 set_target_properties(AutoPolicy138 PROPERTIES PREFIX "")
 target_compile_definitions(AutoPolicy138 PRIVATE AP_BUILD)
 target_include_directories(AutoPolicy138 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
@@ -54,7 +42,6 @@ endif()
 enable_testing()
 add_executable(policy_test test.cpp)
 add_executable(client_test client_test.cpp)
-target_include_directories(client_test SYSTEM PRIVATE "${PWW138}/cgame")
 add_executable(PolicyLab WIN32 lab.cpp lab.rc)
 target_link_libraries(PolicyLab PRIVATE shell32)
 foreach(app policy_test PolicyLab client_test)
@@ -67,20 +54,4 @@ endforeach()
 add_test(NAME policy_feedback COMMAND policy_test)
 add_test(NAME window_smoke COMMAND PolicyLab --test)
 add_test(NAME client_adapter COMMAND client_test)
-add_test(NAME reference_client COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/verify_client.py" $<TARGET_FILE:client_test>)
 set_tests_properties(policy_feedback window_smoke client_adapter PROPERTIES TIMEOUT 15)
-
-# 使用服务端自带的序列化模板做互操作测试，不要求启动 gs。
-if(MINGW AND EXISTS "${PWW138}/build-win32/iolib_inc")
-    add_executable(gs_contract gs_contract.cpp)
-    target_compile_options(gs_contract PRIVATE -include "${PWW138}/win32/compat/pwcompat.h" -UWIN32 -fpermissive -Wno-narrowing -Wno-write-strings)
-    target_compile_definitions(gs_contract PRIVATE LINUX USE_LOGCLIENT VIP _REENTRANT _THREAD_SAFE __THREAD_SPIN_LOCK__ NDEBUG)
-    foreach(dir win32/include cgame/gs cgame/include cgame build-win32/iolib_inc cgame/libcommon cnet/gamed cnet/gamedbd cnet/gdeliveryd cnet/include)
-        target_include_directories(gs_contract SYSTEM PRIVATE "${PWW138}/${dir}")
-    endforeach()
-    target_link_options(gs_contract PRIVATE -static)
-    target_link_libraries(gs_contract PRIVATE AutoPolicy138)
-    add_test(NAME gs_contract COMMAND gs_contract)
-else()
-    message(WARNING "gs_contract requires the pww138 MINGW32 generated headers")
-endif()

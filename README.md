@@ -49,8 +49,8 @@ F12挂机集成分析/
 
 - MSYS2 MINGW32（GCC）、CMake、Ninja、Python 3
 - `third_party/`（已随仓库提供）：Lua 5.1 源码、152 策略脚本
-- **pww138 服务端源码（不内置）**：请放到 `../pww138`（即与 `F12挂机集成分析` 同级），或用 `-DPWW138=<路径>` 指定。
-  编译需要它的 `cgame/common/protocol.h`（S2C 命令号枚举）；`gs_contract` 测试还需要 `cgame/common/protocol_imp.h` 等
+
+> 不再依赖 pww138 服务端源码：已移除 S2C 包解码器（`decode138.cpp`）及其测试（`gs_contract` / `--layout`）。
 
 ## 部署
 

@@ -4,7 +4,6 @@
 #include <cstdlib>
 #include <limits>
 #include <cstring>
-#include <common/protocol.h>
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x); std::exit(1); } } while (0)
 constexpr int32_t npc=-2147483620;
 struct Fixture {
@@ -48,28 +47,6 @@ DWORD WINAPI inputThread(void *v) {
     return 0;
 }
 int main(int argc,char **argv) {
-    if (argc==2 && !strcmp(argv[1],"--layout")) {
-        // 兼顾同长度的不同命令，实际调用 DLL 再报告接受的长度。
-        struct Row { const char *name; unsigned short cmd; unsigned kind; };
-        const Row rows[]={
-            {"SELECT_TARGET",S2C::SELECT_TARGET,AP_EV_SELECTED}, {"UNSELECT",S2C::UNSELECT,AP_EV_UNSELECTED},
-            {"SELF_INFO_00",S2C::SELF_INFO_00,AP_EV_SELF}, {"BE_KILLED",S2C::BE_KILLED,AP_EV_KILLED},
-            {"SELF_START_ATTACK",S2C::SELF_START_ATTACK,AP_EV_START}, {"SELF_STOP_ATTACK",S2C::SELF_STOP_ATTACK,AP_EV_STOP},
-            {"NPC_DEAD",S2C::NPC_DEAD,AP_EV_DEAD}, {"NPC_DEAD_2",S2C::NPC_DEAD_2,AP_EV_DEAD},
-            {"OBJECT_DISAPPEAR",S2C::OBJECT_DISAPPEAR,AP_EV_GONE}, {"OBJECT_LEAVE_SLICE",S2C::OBJECT_LEAVE_SLICE,AP_EV_GONE},
-            {"OBJECT_IS_INVALID",S2C::OBJECT_IS_INVALID,AP_EV_INVALID}
-        };
-        for (auto row: rows) {
-            unsigned char data[64]={}; std::memcpy(data,&row.cmd,2);
-            AP_Event e={}; e.size=sizeof(e);
-            unsigned length=0;
-            for (unsigned n=2;n<=sizeof(data);++n) {
-                if (AP_Decode138(data,n,&e)==AP_SUCCESS) { CHECK(!length && e.type==row.kind); length=n; }
-            }
-            CHECK(length); std::printf("%s %u %u\n",row.name,unsigned(row.cmd),length);
-        }
-        return 0;
-    }
     { Fixture t; HANDLE h=CreateThread(nullptr,0,inputThread,&t,0,nullptr); CHECK(h);
       CHECK(WaitForSingleObject(h,3000)==WAIT_OBJECT_0); CloseHandle(h);
       t.tick(); CHECK(t.out.state==AP_SEARCH);
@@ -97,9 +74,5 @@ int main(int argc,char **argv) {
       t.push(AP_EV_STOP,0); t.tick(); CHECK(t.out.reason==AP_ENDED); }
     { Fixture t; t.s.candidates=nullptr; CHECK(AP_Tick138(t.client,&t.s,&t.out)==AP_BAD_INPUT);
       t.s.count=0; t.s.event_count=1; CHECK(AP_Tick138(t.client,&t.s,&t.out)==AP_BAD_INPUT); }
-    { unsigned char unknown[]={255,255}; AP_Event e={}; e.size=sizeof(e);
-      CHECK(AP_Decode138(unknown,2,&e)==1 && !e.type);
-      CHECK(AP_Decode138(nullptr,2,&e)==AP_BAD_INPUT);
-      CHECK(AP_Decode138(unknown,1,&e)==AP_BAD_INPUT); }
     puts("PASS cross-thread input, snapshot and event correlation");
 }

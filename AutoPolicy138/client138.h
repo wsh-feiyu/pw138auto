@@ -39,8 +39,6 @@ typedef struct AP_Snapshot {
     uint32_t event_count;
     int32_t attack_skill;   // <=0 普攻（-1 同 152 配置）；>0 技能 id
 } AP_Snapshot;
-// 输入为客户端已分离的一条游戏消息，包含两字节命令号。未知类型返回 1。
-AP_API int __cdecl AP_Decode138(const void *data,uint32_t length,AP_Event *event);
 AP_API AP_Client* __cdecl AP_Open138(void);
 // 只有按键提交可跨线程；关闭前需由宿主停止生产按键。
 AP_API int __cdecl AP_PostKey138(AP_Client*,uint32_t key,uint32_t flags);
